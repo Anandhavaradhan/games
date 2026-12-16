@@ -5,7 +5,7 @@ Play in the browser: https://anandhavaradhan.github.io/games/
 | Game | Folder |
 |---|---|
 | Hollowmere V3 (current), V2 and V1 | `hollowmere-v3/`, `hollowmere-v2/`, `HOLLOWMERE/` |
-| Blockhaven | `blockhaven/` |
+| Blockhaven V2 (current) and V1 | `blockhaven-v2/`, `blockhaven/` |
 | Gravity Drift | `gravity-drift/` |
 | Vanguard | `vanguard/` |
 | Apex Drift (3D circuit racing; source in `apex-drift/source/`) | `apex-drift/` |
