@@ -8,6 +8,7 @@ Play in the browser: https://anandhavaradhan.github.io/games/
 | Blockhaven | `blockhaven/` |
 | Gravity Drift | `gravity-drift/` |
 | Vanguard | `vanguard/` |
+| Apex Drift (3D circuit racing; source in `apex-drift/source/`) | `apex-drift/` |
 
 ## Apps
 

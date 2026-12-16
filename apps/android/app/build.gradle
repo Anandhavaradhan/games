@@ -63,7 +63,7 @@ tasks.register('copyWeb', Copy) {
     // every game folder on the site, plus the hub page
     from(rootProject.file('../..')) {
         include 'index.html', '*/**'
-        exclude 'apps/**', 'hollowmere-v3-android/**', 'node_modules/**', '**/admin.html', '**/*.rules', '**/*.rules.json', '**/CLAUDE.md', '**/*.md'
+        exclude 'apps/**', 'hollowmere-v3-android/**', 'apex-drift/source/**', 'node_modules/**', '**/admin.html', '**/*.rules', '**/*.rules.json', '**/CLAUDE.md', '**/*.md'
         into 'www'
     }
 }
