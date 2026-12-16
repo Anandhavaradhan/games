@@ -18,6 +18,8 @@ export interface AIStyle {
   car: string;
   pace: number;
   lane: number;
+  /** Race number on the livery. */
+  num?: number;
 }
 
 /** The power-to-weight every computer car is trimmed to, relative to the player's car. */
@@ -76,7 +78,7 @@ export class AIDriver {
     this.vehicle.powerTrim = bal.power;
     this.vehicle.gripTrim = bal.grip;
     this.damage = new DamageState(this.def, id.length * 97 + id.charCodeAt(3));
-    this.model = new CarModel(style.color, style.accent, { castShadow: true, def: this.def });
+    this.model = new CarModel(style.color, style.accent, { castShadow: true, def: this.def, number: style.num, driver: name });
     this.model.group.position.copy(spawn.pos);
     this.model.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw, 0));
   }

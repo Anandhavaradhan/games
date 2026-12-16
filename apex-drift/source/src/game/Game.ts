@@ -3,7 +3,7 @@ import * as CANNON from 'cannon-es';
 import { Track } from './Track';
 import { buildWorld, type WorldRefs } from './World';
 import { loadPhotoSurfaces } from './PhotoSurfaces';
-import { CarModel } from './CarModel';
+import { CarModel, raceNumber } from './CarModel';
 import { Vehicle, RIDE_HEIGHT } from './Vehicle';
 import { AIDriver } from './AI';
 import { ChaseCamera, type CameraMode } from './ChaseCamera';
@@ -50,6 +50,11 @@ interface CrashTarget {
 /** Solid box for a car we only draw (another player's, or the host's AI). */
 function halfExtents(def: CarDef) {
   return new CANNON.Vec3(def.dims.width / 2 - 0.02, 0.32, def.dims.length / 2 - 0.04);
+}
+
+/** Race number and name for a human driver's livery. */
+function liveryFor(p: { uid?: string; name?: string } | null | undefined) {
+  return { number: raceNumber(p?.uid ?? p?.name ?? 'you'), driver: p?.name ?? 'You' };
 }
 
 export class Game {
@@ -280,7 +285,7 @@ export class Game {
     this.heroPaint = paint.id;
     const def = carById(profile?.equippedCar);
     this.heroCar = def.id;
-    this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def });
+    this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def, hiRes: true, ...liveryFor(profile) });
     const spawn = this.showroomSpot();
     this.hero.group.position.set(0, 0, 0);
     this.hero.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw + 0.35, 0));
@@ -309,7 +314,7 @@ export class Game {
       this.hero.dispose();
       this.heroCar = def.id;
       this.heroPaint = paint.id;
-      this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def });
+      this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def, hiRes: true, ...liveryFor(profile) });
       this.heroPivot.add(this.hero.group);
     } else if (this.hero && paint.id !== this.heroPaint) {
       this.heroPaint = paint.id;
@@ -423,7 +428,7 @@ export class Game {
     );
     vehicle.surfaceAt = this.track.makeSurfaceSampler();
     vehicle.assists = getState().settings.assists !== false;
-    const model = new CarModel(paint.color, paint.accent, { castShadow: true, def });
+    const model = new CarModel(paint.color, paint.accent, { castShadow: true, def, hiRes: true, ...liveryFor(profile) });
     model.group.position.set(spawn.pos.x, 0, spawn.pos.z);
     model.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw, 0));
     this.scene.add(model.group);
@@ -1259,7 +1264,7 @@ export class Game {
         const meta = session.players.get(id);
         const paint = this.paintFor(meta?.color ?? 'cyan');
         const def = carById(meta?.car);
-        const model = new CarModel(paint.color, paint.accent, { castShadow: true, def });
+        const model = new CarModel(paint.color, paint.accent, { castShadow: true, def, ...liveryFor(meta ? { uid: meta.uid, name: meta.name } : { uid: id, name: 'Driver' }) });
         model.group.visible = true;
         this.scene.add(model.group);
         const body = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, shape: new CANNON.Box(halfExtents(def)) });

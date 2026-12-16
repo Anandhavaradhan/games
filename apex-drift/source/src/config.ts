@@ -30,11 +30,11 @@ export const AI_COUNT = 5;
  * side of the racing line.
  */
 export const AI_ROSTER = [
-  { id: 'ai-viper', name: 'L. MORENO', color: '#a8160f', accent: '#e8c21a', car: 'vespera-v10', pace: 0.95, lane: 0 },
-  { id: 'ai-ghost', name: 'J. HALE', color: '#1d3f78', accent: '#c8c8c8', car: 'vanta-s4', pace: 0.93, lane: 0.6 },
-  { id: 'ai-rook', name: 'K. TANAKA', color: '#e9eaec', accent: '#b3121b', car: 'strata-rs', pace: 0.92, lane: -0.6 },
-  { id: 'ai-moss', name: 'S. OKAFOR', color: '#16422e', accent: '#e8e8e8', car: 'brawler-66', pace: 0.94, lane: 0.3 },
-  { id: 'ai-flint', name: 'M. LINDQVIST', color: '#d9d9d6', accent: '#0a5cc2', car: 'ridge-rs', pace: 0.93, lane: -0.3 },
+  { id: 'ai-viper', name: 'L. MORENO', color: '#a8160f', accent: '#e8c21a', car: 'vespera-v10', pace: 0.95, lane: 0, num: 7 },
+  { id: 'ai-ghost', name: 'J. HALE', color: '#1d3f78', accent: '#c8c8c8', car: 'vanta-s4', pace: 0.93, lane: 0.6, num: 22 },
+  { id: 'ai-rook', name: 'K. TANAKA', color: '#e9eaec', accent: '#b3121b', car: 'strata-rs', pace: 0.92, lane: -0.6, num: 31 },
+  { id: 'ai-moss', name: 'S. OKAFOR', color: '#16422e', accent: '#e8e8e8', car: 'brawler-66', pace: 0.94, lane: 0.3, num: 66 },
+  { id: 'ai-flint', name: 'M. LINDQVIST', color: '#d9d9d6', accent: '#0a5cc2', car: 'ridge-rs', pace: 0.93, lane: -0.3, num: 44 },
 ];
 
 export const CAR_PAINTS = [

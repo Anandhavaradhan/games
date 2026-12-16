@@ -71,7 +71,7 @@ export interface CarStyle {
   lights: 'slim' | 'round' | 'square' | 'blade';
   tail: 'bar' | 'pair' | 'round' | 'blade';
   grille: 'hex' | 'bars' | 'mesh' | 'closed' | 'wide';
-  wing: 'duck' | 'lip' | 'gt' | 'roof' | 'none' | 'active';
+  wing: 'duck' | 'lip' | 'gt' | 'roof' | 'none' | 'active' | 'swan' | 'tcr';
   wheel: 'twin5' | 'ten' | 'mesh' | 'turbine' | 'six' | 'five';
   rimColor: number;
   /** Exhaust tip x positions, height and size. */
@@ -163,7 +163,7 @@ const apexGT: CarDef = {
   name: 'Apex GT',
   maker: 'Apex',
   carClass: 'GT',
-  blurb: 'Front-engined 2+2 grand tourer. Balanced, forgiving, quick everywhere.',
+  blurb: 'GT racer built from a front-engined grand tourer. Balanced, forgiving, quick everywhere.',
   layout: 'Front engine, rear-wheel drive',
   engine: '4.0 V8',
   dims: {
@@ -184,7 +184,7 @@ const apexGT: CarDef = {
     rear: [-1.24, -0.55], doors: [0.8, -0.98], bonnet: 0.98, boot: [-1.3, -2.05],
   },
   style: {
-    lights: 'slim', tail: 'bar', grille: 'hex', wing: 'duck', wheel: 'twin5', rimColor: 0xc9ccd1,
+    lights: 'slim', tail: 'bar', grille: 'hex', wing: 'swan', wheel: 'twin5', rimColor: 0xc9ccd1,
     exhaust: { xs: [-0.54, -0.42, 0.42, 0.54], y: 0.27, r: 0.045 },
     seat: { x: 0.38, z: -0.25, y: 0.32 }, plate: 'APX 07', badge: 'APEX',
   },
@@ -207,7 +207,7 @@ const kestrel: CarDef = {
   name: 'Kestrel R',
   maker: 'Kestrel',
   carClass: 'Street',
-  blurb: 'Five-door hot hatch with a turbo four. Light, nimble, front-wheel drive.',
+  blurb: 'Touring-car racer from a five-door hot hatch: turbo four, front-wheel drive, roof-height wing.',
   layout: 'Front engine, front-wheel drive',
   engine: '2.0 turbo I4',
   dims: {
@@ -228,7 +228,7 @@ const kestrel: CarDef = {
     rear: [-2.0, -1.88], doors: [0.86, -0.14, -1.2], bonnet: 0.96, boot: null,
   },
   style: {
-    lights: 'square', tail: 'pair', grille: 'mesh', wing: 'roof', wheel: 'ten', rimColor: 0x2c2f33,
+    lights: 'square', tail: 'pair', grille: 'mesh', wing: 'tcr', wheel: 'ten', rimColor: 0x2c2f33,
     exhaust: { xs: [-0.06, 0.06], y: 0.26, r: 0.05 },
     seat: { x: 0.37, z: -0.18, y: 0.4 }, plate: 'KSR 2T', badge: 'KESTREL',
   },
@@ -251,7 +251,7 @@ const ridge: CarDef = {
   name: 'Ridge RS',
   maker: 'Ridge',
   carClass: 'Street',
-  blurb: 'Rally-bred hatch with flared arches and four-wheel drive. Grips anywhere.',
+  blurb: 'Rally-bred racer with four-wheel drive, wide arches and mud flaps. Grips anywhere.',
   layout: 'Front engine, all-wheel drive',
   engine: '2.0 turbo I4',
   dims: {
@@ -272,7 +272,7 @@ const ridge: CarDef = {
     rear: [-2.03, -1.9], doors: [0.88, -0.14, -1.2], bonnet: 0.98, boot: null,
   },
   style: {
-    lights: 'square', tail: 'pair', grille: 'bars', wing: 'roof', wheel: 'six', rimColor: 0xe8e8e8,
+    lights: 'square', tail: 'pair', grille: 'bars', wing: 'tcr', wheel: 'six', rimColor: 0xe8e8e8,
     exhaust: { xs: [0.42], y: 0.3, r: 0.06 },
     hoodScoop: true, roofScoop: true, mudflaps: true, flares: true,
     seat: { x: 0.37, z: -0.2, y: 0.42 }, plate: 'RDG 4WD', badge: 'RIDGE',
@@ -296,7 +296,7 @@ const vanta: CarDef = {
   name: 'Vanta S4',
   maker: 'Vanta',
   carClass: 'Sport',
-  blurb: 'Four-door sports saloon with a twin-turbo V8. Heavy, brutal and very stable.',
+  blurb: 'Endurance racer built from a twin-turbo V8 saloon. Heavy, brutal and very stable.',
   layout: 'Front engine, all-wheel drive',
   engine: '4.0 twin-turbo V8',
   dims: {
@@ -317,7 +317,7 @@ const vanta: CarDef = {
     rear: [-1.54, -0.97], doors: [1.05, -0.14, -1.28], bonnet: 1.14, boot: [-1.58, -2.32],
   },
   style: {
-    lights: 'slim', tail: 'bar', grille: 'wide', wing: 'lip', wheel: 'five', rimColor: 0x3b3e43,
+    lights: 'slim', tail: 'bar', grille: 'wide', wing: 'swan', wheel: 'five', rimColor: 0x3b3e43,
     exhaust: { xs: [-0.62, -0.5, 0.5, 0.62], y: 0.26, r: 0.05 },
     seat: { x: 0.38, z: 0.05, y: 0.38 }, plate: 'VNT 4S', badge: 'VANTA',
   },
@@ -340,7 +340,7 @@ const brawler: CarDef = {
   name: 'Brawler 66',
   maker: 'Brawler',
   carClass: 'GT',
-  blurb: 'Long-bonnet muscle coupe with a big V8. Loud, heavy and loose at the rear.',
+  blurb: 'Long-bonnet V8 muscle racer on a pedestal wing. Loud, heavy and loose at the rear.',
   layout: 'Front engine, rear-wheel drive',
   engine: '5.8 V8',
   dims: {
@@ -361,7 +361,7 @@ const brawler: CarDef = {
     rear: [-1.6, -0.56], doors: [0.69, -0.8], bonnet: 0.76, boot: [-1.62, -2.3],
   },
   style: {
-    lights: 'round', tail: 'round', grille: 'bars', wing: 'duck', wheel: 'five', rimColor: 0xd8dadd,
+    lights: 'round', tail: 'round', grille: 'bars', wing: 'gt', wheel: 'five', rimColor: 0xd8dadd,
     exhaust: { xs: [-0.6, 0.6], y: 0.28, r: 0.06, square: true },
     hoodScoop: true, stripes: true,
     seat: { x: 0.38, z: -0.3, y: 0.36 }, plate: 'BRL 66', badge: 'BRAWLER',
@@ -385,7 +385,7 @@ const strata: CarDef = {
   name: 'Strata RS',
   maker: 'Strata',
   carClass: 'Sport',
-  blurb: 'Stripped-out track coupe: roll cage, semi-slick tyres and a big rear wing.',
+  blurb: 'Lightweight cup racer: stripped cabin, slicks and a swan-neck wing.',
   layout: 'Front engine, rear-wheel drive',
   engine: '3.2 straight six',
   dims: {
@@ -406,7 +406,7 @@ const strata: CarDef = {
     rear: [-1.15, -0.5], doors: [0.63, -0.5], bonnet: 0.72, boot: [-1.2, -1.92],
   },
   style: {
-    lights: 'slim', tail: 'pair', grille: 'mesh', wing: 'gt', wheel: 'mesh', rimColor: 0x2a2c2f,
+    lights: 'slim', tail: 'pair', grille: 'mesh', wing: 'swan', wheel: 'mesh', rimColor: 0x2a2c2f,
     exhaust: { xs: [0.0], y: 0.24, r: 0.06 },
     cage: true, canards: true,
     seat: { x: 0.36, z: -0.3, y: 0.3 }, plate: 'STR 8K', badge: 'STRATA',
@@ -430,7 +430,7 @@ const vespera: CarDef = {
   name: 'Vespera V10',
   maker: 'Vespera',
   carClass: 'Super',
-  blurb: 'Mid-engined supercar with a screaming V10 behind your head and four-wheel drive.',
+  blurb: 'Mid-engined GT racer with a screaming V10 behind your head and four-wheel drive.',
   layout: 'Mid engine, all-wheel drive',
   engine: '5.2 V10',
   dims: {
@@ -452,7 +452,7 @@ const vespera: CarDef = {
     louvres: [-1.82, -0.86], sideIntake: [-1.0, -0.6],
   },
   style: {
-    lights: 'slim', tail: 'blade', grille: 'wide', wing: 'lip', wheel: 'ten', rimColor: 0x1f2124,
+    lights: 'slim', tail: 'blade', grille: 'wide', wing: 'swan', wheel: 'ten', rimColor: 0x1f2124,
     exhaust: { xs: [-0.36, 0.36], y: 0.34, r: 0.055, square: true },
     seat: { x: 0.34, z: 0.05, y: 0.26 }, plate: 'VSP 10', badge: 'VESPERA',
   },
@@ -475,7 +475,7 @@ const ion: CarDef = {
   name: 'Ion Halo',
   maker: 'Ion',
   carClass: 'Super',
-  blurb: 'Electric hypercar: instant torque from two motors and a heavy battery floor.',
+  blurb: 'Electric prototype racer: instant torque from two motors and a heavy battery floor.',
   layout: 'Dual motor, all-wheel drive',
   engine: 'Two electric motors',
   dims: {
@@ -496,7 +496,7 @@ const ion: CarDef = {
     rear: [-1.78, -0.7], doors: [0.85, -1.0], bonnet: 0.94, boot: [-1.9, -2.27],
   },
   style: {
-    lights: 'blade', tail: 'blade', grille: 'closed', wing: 'active', wheel: 'turbine', rimColor: 0x9aa0a6,
+    lights: 'blade', tail: 'blade', grille: 'closed', wing: 'swan', wheel: 'turbine', rimColor: 0x9aa0a6,
     exhaust: { xs: [], y: 0.3, r: 0.05 },
     seat: { x: 0.36, z: 0.0, y: 0.28 }, plate: 'ION 0E', badge: 'ION',
   },
@@ -513,6 +513,8 @@ const ion: CarDef = {
 
 export const CARS: CarDef[] = [apexGT, kestrel, ridge, vanta, strata, brawler, vespera, ion];
 export const DEFAULT_CAR = apexGT;
+// every car is prepared for racing: roll cage, dive planes and wide arches
+for (const c of CARS) Object.assign(c.style, { cage: true, canards: true, flares: true });
 
 export function carById(id: string | undefined | null): CarDef {
   return CARS.find((c) => c.id === id) ?? DEFAULT_CAR;

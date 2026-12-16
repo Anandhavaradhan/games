@@ -74,11 +74,32 @@ Eight cars, all free, picked in the Garage (the AI drivers race the others):
 | Vespera V10 | Super | 5.2 V10, all-wheel drive | about 615 hp |
 | Ion Halo | Super | two electric motors, all-wheel drive | about 830 hp |
 
-Each car has its own body shape, lights, grille, wings, wheels, brakes, exhausts and a
-full cockpit (dash, gauges, seats, roll cage, a driver whose hands turn the wheel),
-about 57,000 triangles. Each has its own torque curve, gearing, weight, grip, aero and
-engine sound (firing order, burble, turbo whistle and blow-off; a motor whine for the
-electric car). The Cockpit camera puts you in the driver's seat.
+Every car is built as a race car. Each has its own body shape, lights and engine, plus a
+full race kit:
+
+- **Aero:** carbon front splitter with fences and stays, two pairs of dive planes,
+  louvred vents over the front wheels, wide wheel arches, carbon side skirts with fins,
+  a rear diffuser, and a real aerofoil rear wing (swan-neck, upright-mounted or roof-level
+  touring wing) with an upper flap, gurney strip and printed endplates.
+- **Wheels and brakes:** slick tyres with a scrubbed tread, a coloured compound ring and
+  printed sidewalls; centre-lock hubs with a coloured nut, safety pin and valve; slotted,
+  drilled discs behind multi-piston calipers.
+- **Livery:** an original livery painted onto the bodywork, so dents and repairs carry it:
+  twin centre stripes, side sweeps, a door number board with a class tab, the driver's name
+  over the window, a roof number, a sun strip, made-up sponsor names, tow arrows, a
+  cut-off switch mark and road dirt behind the wheels. Your number comes from your profile,
+  and each AI driver has their own.
+- **Race hardware:** bonnet pins, tow straps front and rear, a dry-break refuelling valve,
+  a TV camera pod with antenna, a rain light and titanium exhaust tips.
+- **Cockpit:** a single carbon race seat with a red harness, a full roll cage, a window net,
+  a fire extinguisher, an ECU box, a race steering wheel with paddles, buttons and a
+  display, a row of shift lights, and a driver whose hands turn the wheel.
+
+All sponsor names and logos are made up for this game. Each car is about 73,000 to 80,000
+triangles, merged into about 110 draw calls so it stays smooth on a tablet. Each has its
+own torque curve, gearing, weight, grip, aero and engine sound (firing order, burble,
+turbo whistle and blow-off; a motor whine for the electric car). The Cockpit camera puts
+you in the driver's seat.
 
 ### Crashes and racing
 - Crash damage in four zones (front, rear, left, right). A hit's closing speed sets
