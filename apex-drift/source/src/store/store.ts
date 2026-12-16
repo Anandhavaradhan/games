@@ -22,6 +22,12 @@ export interface HudState {
   finished: boolean;
   /** Damage per zone [front, rear, left, right], 0..1. */
   damage: [number, number, number, number];
+  /**
+   * What the damage broke: suspension per corner (0..1), tyre pressure per
+   * corner (1 = full), engine and gearbox damage (0..1), engine temperature
+   * (0.4 = normal, 1 = boiling).
+   */
+  parts: { corners: number[]; tyres: number[]; engine: number; gearbox: number; temp: number };
   /** Slipstream strength 0..1. */
   draft: number;
 }
@@ -90,6 +96,7 @@ const initialHud: HudState = {
   offroad: false,
   finished: false,
   damage: [0, 0, 0, 0],
+    parts: { corners: [0, 0, 0, 0], tyres: [1, 1, 1, 1], engine: 0, gearbox: 0, temp: 0.4 },
   draft: 0,
 };
 

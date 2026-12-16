@@ -22,7 +22,20 @@ export const PEERJS_CLOUD_HOST = '0.peerjs.com';
 export const PEERJS_CLOUD_PORT = 443;
 
 export const TRACK_LAPS = 3;
-export const AI_COUNT = 3;
+export const AI_COUNT = 5;
+
+/**
+ * The computer drivers: each drives a different car in its own colours.
+ * pace is the share of the car's limit they drive at; lane their preferred
+ * side of the racing line.
+ */
+export const AI_ROSTER = [
+  { id: 'ai-viper', name: 'L. MORENO', color: '#a8160f', accent: '#e8c21a', car: 'vespera-v10', pace: 0.95, lane: 0 },
+  { id: 'ai-ghost', name: 'J. HALE', color: '#1d3f78', accent: '#c8c8c8', car: 'vanta-s4', pace: 0.93, lane: 0.6 },
+  { id: 'ai-rook', name: 'K. TANAKA', color: '#e9eaec', accent: '#b3121b', car: 'strata-rs', pace: 0.92, lane: -0.6 },
+  { id: 'ai-moss', name: 'S. OKAFOR', color: '#16422e', accent: '#e8e8e8', car: 'brawler-66', pace: 0.94, lane: 0.3 },
+  { id: 'ai-flint', name: 'M. LINDQVIST', color: '#d9d9d6', accent: '#0a5cc2', car: 'ridge-rs', pace: 0.93, lane: -0.3 },
+];
 
 export const CAR_PAINTS = [
   { id: 'cyan', name: 'Deep Ocean Blue', color: '#2a5ea8', accent: '#c8102e', price: 0 },
@@ -35,7 +48,7 @@ export const CAR_PAINTS = [
   { id: 'graphite', name: 'Gunmetal Grey', color: '#3a3f47', accent: '#f2c300', price: 3400 },
 ];
 
-export const REWARD_TABLE = [600, 400, 260, 180];
+export const REWARD_TABLE = [600, 420, 300, 220, 170, 130, 100, 80];
 export const BEST_LAP_BONUS = 120;
 
 export const DEFAULT_SETTINGS = {

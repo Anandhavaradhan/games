@@ -232,7 +232,7 @@ export class Track {
 
   private buildSpawnPoints() {
     const out: { pos: THREE.Vector3; yaw: number }[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       const row = Math.floor(i / 2);
       const col = i % 2;
       const back = 9 + row * 9 + col * 4.5;

@@ -3,9 +3,9 @@
 A browser-based 3D racing game built with **Three.js**, **cannon-es** vehicle physics,
 **PeerJS** real-time multiplayer and **Firebase** (Auth + Realtime Database).
 
-Race three laps around a daytime road course against three AI drivers, or create a
-room and race friends over a WebRTC mesh. If the host disconnects, the remaining peers
-elect a new host and the race continues without a restart.
+Pick one of eight cars, race three laps around a daytime road course against five AI
+drivers, or create a room and race friends over a WebRTC mesh. If the host disconnects,
+the remaining peers elect a new host and the race continues without a restart.
 
 **Play it:** https://anandhavaradhan.github.io/games/apex-drift/ (online races use PeerJS: share the room code with friends).
 
@@ -60,14 +60,41 @@ and multi-touch support (steer while holding the throttle).
 - V8 engine sound built from firing pulses, intake noise, gear-shift dips,
   overrun crackle, tyre squeal, road and wind noise, kerb rumble and impacts.
 
+### Cars
+Eight cars, all free, picked in the Garage (the AI drivers race the others):
+
+| Car | Class | Layout | Power |
+|---|---|---|---|
+| Apex GT | GT | 4.0 V8, rear-wheel drive | about 440 hp |
+| Kestrel R | Street | 2.0 turbo four, front-wheel drive | about 320 hp |
+| Ridge RS | Street | 2.0 turbo four, all-wheel drive rally car | about 360 hp |
+| Vanta S4 | Sport | 4.0 twin-turbo V8, all-wheel drive | about 540 hp |
+| Strata RS | Sport | 3.2 straight six, rear-wheel drive | about 395 hp |
+| Brawler 66 | GT | 5.8 V8, rear-wheel drive | about 460 hp |
+| Vespera V10 | Super | 5.2 V10, all-wheel drive | about 615 hp |
+| Ion Halo | Super | two electric motors, all-wheel drive | about 830 hp |
+
+Each car has its own body shape, lights, grille, wings, wheels, brakes, exhausts and a
+full cockpit (dash, gauges, seats, roll cage, a driver whose hands turn the wheel),
+about 57,000 triangles. Each has its own torque curve, gearing, weight, grip, aero and
+engine sound (firing order, burble, turbo whistle and blow-off; a motor whine for the
+electric car). The Cockpit camera puts you in the driver's seat.
+
 ### Crashes and racing
 - Crash damage in four zones (front, rear, left, right). A hit's closing speed sets
   how much damage it does, so a light tap does nothing and a 50 km/h impact crumples
   the nose. Panels dent where you hit, lights shatter, mirrors and plates fall off,
   bits of glass, carbon and paint scatter, and the splitter or diffuser hangs down.
-- Damage has real effects on the "Full" setting: a smashed front loses engine power
-  and smokes, loose bodywork adds drag, and bent suspension pulls the steering.
-  Settings > Crash damage switches between Full, Visual only and Off.
+- Damage changes how the car drives on the "Full" setting, scaled by how hard the hit was:
+  - A bent front corner pulls the steering to that side and makes braking pull too.
+  - A bent rear corner throws the rear wheel out of line, so the car crabs and can scrape.
+  - Each wheel has its own suspension and tyre: hard hits drop the corner, soft or
+    bouncing springs, punctures that go flat, and flat tyres that thump, drag and cut grip.
+  - A hit engine loses power and top speed, misfires, smokes and can overheat when the
+    radiator is damaged; the gearbox can miss shifts; lost aero parts cost downforce.
+  - Callouts name each fault as it happens, and the HUD shows a top-down damage map with
+    every wheel, the engine, gearbox and temperature.
+  - Settings > Crash damage switches between Full, Visual only and Off.
 - Cars collide with each other, human rivals included; AI and online cars show
   their damage too.
 - Slipstream: follow close behind another car above about 70 km/h for a tow.

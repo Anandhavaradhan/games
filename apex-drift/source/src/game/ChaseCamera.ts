@@ -21,6 +21,7 @@ export class ChaseCamera {
   private orbitAngle = 0;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
+  private tmpC = new THREE.Vector3();
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();
   /** Showroom framing: a long lens from further away, like a car photographer. */
@@ -151,6 +152,9 @@ export class ChaseCamera {
     this.camera.quaternion.copy(this.quat);
   }
 
+  /** Driver's eye, car-local, relative to the chassis centre; used by the in-car view. */
+  eye: THREE.Vector3 | null = null;
+
   update(
     dt: number,
     carPos: THREE.Vector3,
@@ -196,7 +200,15 @@ export class ChaseCamera {
     const forward = this.tmpA.set(0, 0, 1).applyQuaternion(carQuat);
     const up = this.tmpB.set(0, 1, 0);
 
-    if (this.mode === 'hood') {
+    if (this.mode === 'hood' && this.eye) {
+      // in the driver's seat: fixed to the car, looking out through the windscreen
+      const desired = this.eye.clone().applyQuaternion(carQuat).add(carPos);
+      this.pos.lerp(desired, 1 - Math.exp(-40 * dt));
+      const carUp = this.tmpC.set(0, 1, 0).applyQuaternion(carQuat).lerp(up, 0.6).normalize();
+      this.look.copy(desired).addScaledVector(forward, 20).add(new THREE.Vector3(0, -0.9, 0));
+      this.tmpM.lookAt(this.pos, this.look, carUp);
+      this.quat.slerp(this.tmpQ.setFromRotationMatrix(this.tmpM), 1 - Math.exp(-30 * dt));
+    } else if (this.mode === 'hood') {
       const desired = carPos.clone().addScaledVector(forward, 0.2).add(new THREE.Vector3(0, 0.47, 0));
       this.pos.lerp(desired, 1 - Math.exp(-26 * dt));
       this.look.copy(carPos).addScaledVector(forward, 22).add(new THREE.Vector3(0, 0.3, 0));

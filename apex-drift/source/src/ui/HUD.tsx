@@ -116,7 +116,9 @@ export function HUD() {
         </div>
       </div>
 
-      {(settings.damage ?? 'full') !== 'off' && hud.damage.some((d) => d > 0.02) && <DamageGauge zones={hud.damage} />}
+      {(settings.damage ?? 'full') !== 'off' && (hud.damage.some((d) => d > 0.02) || hud.parts.temp > 0.75) && (
+        <DamageGauge zones={hud.damage} parts={hud.parts} />
+      )}
 
       {hud.draft > 0.25 && !hud.finished && (
         <div className="draft-pill" style={{ opacity: Math.min(1, hud.draft * 1.6) }}>
@@ -179,20 +181,45 @@ export function HUD() {
   );
 }
 
-function DamageGauge({ zones }: { zones: [number, number, number, number] }) {
+function DamageGauge({
+  zones,
+  parts,
+}: {
+  zones: [number, number, number, number];
+  parts: { corners: number[]; tyres: number[]; engine: number; gearbox: number; temp: number };
+}) {
   const col = (d: number) =>
     d < 0.15 ? 'rgba(220,230,235,0.55)' : d < 0.4 ? '#f2c300' : d < 0.7 ? '#ff7a1a' : '#e5241b';
   const [f, r, l, ri] = zones;
+  // a wheel shows the worse of its suspension and its tyre
+  const wheel = (i: number) => col(Math.max(parts.corners[i] ?? 0, (1 - (parts.tyres[i] ?? 1)) * 1.2));
+  const hot = parts.temp > 0.82;
+  const tempCol = parts.temp > 0.95 ? '#e5241b' : hot ? '#ff7a1a' : 'rgba(220,230,235,0.55)';
+  const flat = parts.tyres.some((t) => t < 0.6);
   return (
     <div className="damage-gauge" title="Car damage">
-      <svg viewBox="0 0 40 70" width="34" height="58">
-        <rect x="8" y="8" width="24" height="54" rx="9" fill="rgba(0,0,0,0.35)" stroke="rgba(255,255,255,0.25)" />
-        <rect x="10" y="3" width="20" height="5" rx="2.5" fill={col(f)} />
-        <rect x="10" y="62" width="20" height="5" rx="2.5" fill={col(r)} />
-        <rect x="2" y="16" width="5" height="38" rx="2.5" fill={col(l)} />
-        <rect x="33" y="16" width="5" height="38" rx="2.5" fill={col(ri)} />
+      <svg viewBox="0 0 52 82" width="44" height="70">
+        {/* body, seen from above, nose at the top */}
+        <rect x="13" y="8" width="26" height="66" rx="10" fill="rgba(0,0,0,0.35)" stroke="rgba(255,255,255,0.25)" />
+        <rect x="15" y="3" width="22" height="5" rx="2.5" fill={col(f)} />
+        <rect x="15" y="74" width="22" height="5" rx="2.5" fill={col(r)} />
+        <rect x="8" y="26" width="4" height="30" rx="2" fill={col(l)} />
+        <rect x="40" y="26" width="4" height="30" rx="2" fill={col(ri)} />
+        {/* wheels: front left is on the left of the picture */}
+        <rect x="3" y="12" width="7" height="13" rx="2" fill={wheel(0)} />
+        <rect x="42" y="12" width="7" height="13" rx="2" fill={wheel(1)} />
+        <rect x="3" y="57" width="7" height="13" rx="2" fill={wheel(2)} />
+        <rect x="42" y="57" width="7" height="13" rx="2" fill={wheel(3)} />
+        {/* engine block and gearbox */}
+        <rect x="20" y="14" width="12" height="9" rx="2" fill={col(parts.engine)} />
+        <rect x="23" y="25" width="6" height="7" rx="1.5" fill={col(parts.gearbox)} />
+        {/* water temperature */}
+        <rect x="21" y="40" width="10" height="26" rx="2" fill="rgba(255,255,255,0.12)" />
+        <rect x="21" y={66 - 26 * Math.min(1, parts.temp)} width="10" height={26 * Math.min(1, parts.temp)} rx="2" fill={tempCol} />
       </svg>
       <span>{Math.round(((f + r + l + ri) / 4) * 100)}%</span>
+      {hot && <span className="dmg-warn">HOT</span>}
+      {flat && <span className="dmg-warn">FLAT</span>}
     </div>
   );
 }

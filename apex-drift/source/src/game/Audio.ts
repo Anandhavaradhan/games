@@ -1,8 +1,12 @@
 /**
  * Procedural WebAudio, no sound files:
- *  - a V8-style engine built from the firing frequency (rpm / 60 * 4) and its
- *    half orders, shaped by load, with shift cuts, a rev limiter and overrun
- *    crackle when you lift off at high revs
+ *  - each car's own engine, built from its firing frequency (rpm / 60 times
+ *    pulses per revolution: 2 for a four, 3 for a six, 4 for a V8, 5 for a
+ *    V10) and its half orders, shaped by load, with shift cuts, a rev
+ *    limiter, overrun crackle, turbo whistle and blow-off; the electric car
+ *    gets a motor whine instead
+ *  - damage you can hear: misfires, a missed shift's clunk, a flat tyre
+ *    thumping, the floor scraping the road
  *  - tonal tyre squeal that follows how hard the tyres are sliding
  *  - road roar, wind, kerb and gravel rumble
  *  - impacts, start beeps and a quiet ambient pad for the menus
@@ -27,6 +31,9 @@ export interface EngineState {
 
 export interface OpponentSound {
   id: string;
+  /** That car's engine; the Apex GT's V8 if left out. */
+  sound?: { pulses: number; bright: number };
+  rpmLimit?: number;
   pos: { x: number; y: number; z: number };
   vel: { x: number; y: number; z: number };
   /** Engine speed 0..1. */
@@ -82,6 +89,11 @@ export class GameAudio {
   private rattle?: { gain: GainNode };
   private voices = new Map<string, Voice>();
   private nextMisfire = 0;
+  private car = { pulses: 4, burble: 0.28, bright: 1, turbo: 0, rpmLimit: RPM_LIMIT };
+  private turbo?: { osc: OscillatorNode; gain: GainNode; boost: number };
+  private thump?: { gain: GainNode; lfo: OscillatorNode; level: number };
+  private lastMisfires = 0;
+  private lastMissed = 0;
   muted = false;
   musicOn = true;
 
@@ -212,6 +224,95 @@ export class GameAudio {
     rg.gain.value = 0;
     rs.connect(rb).connect(rchop).connect(rg).connect(this.master!);
     this.rattle = { gain: rg };
+
+    // turbo: a whistle that spools up with boost
+    const tosc = ctx.createOscillator();
+    tosc.type = 'sine';
+    const tg = ctx.createGain();
+    tg.gain.value = 0;
+    tosc.connect(tg).connect(this.master!);
+    tosc.start();
+    this.turbo = { osc: tosc, gain: tg, boost: 0 };
+
+    // a flat tyre: a low thud once per wheel turn
+    const th = ctx.createOscillator();
+    th.type = 'sine';
+    th.frequency.value = 52;
+    const thChop = ctx.createGain();
+    thChop.gain.value = 0;
+    const thLfo = ctx.createOscillator();
+    thLfo.type = 'square';
+    thLfo.frequency.value = 5;
+    const thLfoD = ctx.createGain();
+    thLfoD.gain.value = 0.5;
+    thLfo.connect(thLfoD).connect(thChop.gain);
+    thLfo.start();
+    const thg = ctx.createGain();
+    thg.gain.value = 0;
+    th.connect(thChop).connect(thg).connect(this.master!);
+    th.start();
+    this.thump = { gain: thg, lfo: thLfo, level: 0 };
+  }
+
+  /** Switch the engine sound to this car's engine. */
+  setCar(def: { sound: { pulses: number; burble: number; bright: number; turbo: number }; phys: { rpmLimit: number } }) {
+    this.car = { ...def.sound, rpmLimit: def.phys.rpmLimit };
+  }
+
+  /**
+   * Sounds from damage on the player's car: a cough when the engine
+   * misfires, a clunk when the gearbox misses a shift, a flat tyre thumping
+   * and the floor scraping the road.
+   */
+  setDamageSound(v: { misfires: number; missedShifts: number; scrape: number; speed: number; damage: { radius: number[] } }, on: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (v.misfires !== this.lastMisfires) {
+      if (on && v.misfires > this.lastMisfires) this.pop(0.09 + Math.random() * 0.06);
+      this.lastMisfires = v.misfires;
+    }
+    if (v.missedShifts !== this.lastMissed) {
+      if (on && v.missedShifts > this.lastMissed) this.clunk();
+      this.lastMissed = v.missedShifts;
+    }
+    if (on && v.scrape > 0.05 && v.speed > 3) this.scrape(v.scrape * 0.8);
+    if (this.thump) {
+      const flat = on ? Math.max(...v.damage.radius.map((r) => (1 - r) / 0.07)) : 0;
+      const sp = Math.abs(v.speed);
+      this.thump.level = flat;
+      this.thump.lfo.frequency.setTargetAtTime(Math.max(1, sp / (2 * Math.PI * 0.33)), t, 0.1);
+      this.thump.gain.gain.setTargetAtTime(flat * Math.min(1, sp / 6) * 0.22, t, 0.1);
+    }
+  }
+
+  /** Gears grinding when a shift is missed. */
+  private clunk() {
+    if (!this.ctx || !this.noise) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 2600;
+    f.Q.value = 4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    // rasp of the dog teeth skipping
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 38;
+    const ld = ctx.createGain();
+    ld.gain.value = 0.08;
+    lfo.connect(ld).connect(g.gain);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t, Math.random());
+    lfo.start(t);
+    src.stop(t + 0.4);
+    lfo.stop(t + 0.4);
+    this.impact(0.25);
   }
 
   private makeNoise(ctx: AudioContext) {
@@ -413,24 +514,51 @@ export class GameAudio {
     const e = this.engine;
     if (!ctx || !e || !this.squeal || !this.road) return;
     const t = ctx.currentTime;
-    const rpm = Math.max(800, s.rpm * RPM_LIMIT);
-    const fire = (rpm / 60) * 4; // V8: four firing pulses per crank revolution
+    const car = this.car;
+    const electric = car.pulses === 0;
+    const rpm = Math.max(electric ? 0 : 800, s.rpm * car.rpmLimit);
     const load = s.throttle;
     const lag = 0.03;
-    e.fire.frequency.setTargetAtTime(fire, t, lag);
-    e.half.frequency.setTargetAtTime(fire / 2, t, lag);
-    e.quarter.frequency.setTargetAtTime(fire / 4, t, lag);
-    e.burble.frequency.setTargetAtTime(fire / 2, t, lag);
-    e.burbleDepth.gain.setTargetAtTime(0.28 - s.rpm * 0.2, t, 0.1);
-    // on load the exhaust note opens up; lifting off it goes dark and lumpy
-    e.tone.frequency.setTargetAtTime(380 + s.rpm * 2600 + load * 2200, t, 0.06);
-    e.fireGain.gain.setTargetAtTime(0.2 + load * 0.22 + s.rpm * 0.1, t, 0.05);
-    e.halfGain.gain.setTargetAtTime(0.26 - s.rpm * 0.08, t, 0.08);
-    e.quarterGain.gain.setTargetAtTime(0.2 - s.rpm * 0.12, t, 0.08);
-    e.intake.frequency.setTargetAtTime(fire * 2.2, t, 0.05);
-    e.intakeGain.gain.setTargetAtTime((0.04 + s.rpm * 0.12) * (0.25 + load), t, 0.06);
+    if (electric) {
+      // electric motor: a clean whine at the motor's pole-pass frequency, no exhaust
+      const fire = Math.max(30, (rpm / 60) * 4);
+      e.fire.frequency.setTargetAtTime(fire, t, lag);
+      e.half.frequency.setTargetAtTime(fire * 1.5, t, lag);
+      e.quarter.frequency.setTargetAtTime(fire / 4, t, lag);
+      e.burble.frequency.setTargetAtTime(8, t, lag);
+      e.burbleDepth.gain.setTargetAtTime(0, t, 0.1);
+      e.tone.frequency.setTargetAtTime(1200 + s.rpm * 5000, t, 0.06);
+      e.fireGain.gain.setTargetAtTime(0.05 + load * 0.08, t, 0.05);
+      e.halfGain.gain.setTargetAtTime(0.03 + load * 0.04, t, 0.08);
+      e.quarterGain.gain.setTargetAtTime(0, t, 0.08);
+      e.intake.frequency.setTargetAtTime(3200, t, 0.05);
+      e.intakeGain.gain.setTargetAtTime(0.02 + s.rpm * 0.05, t, 0.06);
+    } else {
+      const fire = (rpm / 60) * car.pulses; // firing pulses per crank revolution
+      e.fire.frequency.setTargetAtTime(fire, t, lag);
+      e.half.frequency.setTargetAtTime(fire / 2, t, lag);
+      e.quarter.frequency.setTargetAtTime(fire / 4, t, lag);
+      e.burble.frequency.setTargetAtTime(fire / 2, t, lag);
+      e.burbleDepth.gain.setTargetAtTime(Math.max(0, car.burble - s.rpm * car.burble * 0.7), t, 0.1);
+      // on load the exhaust note opens up; lifting off it goes dark and lumpy
+      e.tone.frequency.setTargetAtTime((380 + s.rpm * 2600 + load * 2200) * car.bright, t, 0.06);
+      e.fireGain.gain.setTargetAtTime(0.2 + load * 0.22 + s.rpm * 0.1, t, 0.05);
+      e.halfGain.gain.setTargetAtTime((0.26 - s.rpm * 0.08) * (0.4 + car.burble * 2.2), t, 0.08);
+      e.quarterGain.gain.setTargetAtTime((0.2 - s.rpm * 0.12) * (car.pulses >= 4 ? 1 : 0.5), t, 0.08);
+      e.intake.frequency.setTargetAtTime(fire * 2.2, t, 0.05);
+      e.intakeGain.gain.setTargetAtTime((0.04 + s.rpm * 0.12) * (0.25 + load) * (1 + car.turbo * 0.4), t, 0.06);
+    }
+    if (this.turbo) {
+      const tb = this.turbo;
+      const target = car.turbo > 0 ? clamp01(load * (s.rpm - 0.2) * 1.6) : 0;
+      // spool up slowly, drop fast; a lift at boost blows off
+      if (tb.boost > 0.5 && target < 0.1 && car.turbo > 0) this.blowOff(car.turbo * tb.boost);
+      tb.boost += (target - tb.boost) * (target > tb.boost ? 0.05 : 0.3);
+      tb.osc.frequency.setTargetAtTime(1800 + tb.boost * 5200, t, 0.05);
+      tb.gain.gain.setTargetAtTime(tb.boost * car.turbo * 0.025, t, 0.05);
+    }
 
-    let level = 0.11 + s.rpm * 0.07 + load * 0.07;
+    let level = (0.11 + s.rpm * 0.07 + load * 0.07) * (electric ? 0.7 : 1);
     const dmg = s.damage ?? 0;
     // gear change: a short torque cut on upshifts, a throttle blip and a
     // couple of pops on downshifts
@@ -476,7 +604,7 @@ export class GameAudio {
     if (this.crowd) this.crowd.gain.gain.setTargetAtTime(this.crowd.level * 0.07, t, 0.4);
 
     // overrun crackle when lifting from high revs
-    if (this.lastThrottle > 0.6 && load < 0.1 && s.rpm > 0.55) this.crackleUntil = t + 0.9;
+    if (this.lastThrottle > 0.6 && load < 0.1 && s.rpm > 0.55 && !electric) this.crackleUntil = t + 0.9 * (0.4 + car.burble * 2);
     this.lastThrottle = load;
     if (t < this.crackleUntil && load < 0.1 && t > this.nextCrackle) {
       this.pop(0.05 + Math.random() * 0.07);
@@ -510,6 +638,8 @@ export class GameAudio {
     if (this.scrapeBus) gains.push(this.scrapeBus.gain);
     if (this.crowd) gains.push(this.crowd.gain);
     if (this.rattle) gains.push(this.rattle.gain);
+    if (this.turbo) gains.push(this.turbo.gain);
+    if (this.thump) gains.push(this.thump.gain);
     for (const v of this.voices.values()) gains.push(v.gain);
     for (const g of gains) g.gain.setTargetAtTime(0, t, 0.15);
   }
@@ -604,15 +734,17 @@ export class GameAudio {
       const srcToward = -(c.vel.x * dx + c.vel.z * dz) * inv;
       const lisToward = (listener.vel.x * dx + listener.vel.z * dz) * inv;
       const doppler = Math.min(1.35, Math.max(0.75, (343 + lisToward) / Math.max(200, 343 - srcToward)));
-      const rpm = Math.max(900, c.rpm * RPM_LIMIT);
-      const fire = (rpm / 60) * 4 * doppler;
+      const snd = c.sound ?? { pulses: 4, bright: 1 };
+      const ev = snd.pulses === 0;
+      const rpm = Math.max(ev ? 200 : 900, c.rpm * (c.rpmLimit ?? RPM_LIMIT));
+      const fire = (rpm / 60) * (ev ? 4 : snd.pulses) * doppler;
       v.fire.frequency.setTargetAtTime(fire, t, 0.04);
-      v.half.frequency.setTargetAtTime(fire / 2, t, 0.04);
-      v.filter.frequency.setTargetAtTime(500 + c.rpm * 2200 + c.throttle * 1400, t, 0.08);
+      v.half.frequency.setTargetAtTime(ev ? fire * 1.5 : fire / 2, t, 0.04);
+      v.filter.frequency.setTargetAtTime((500 + c.rpm * 2200 + c.throttle * 1400) * (ev ? 2.5 : snd.bright), t, 0.08);
       v.panner.positionX.setTargetAtTime(c.pos.x, t, 0.03);
       v.panner.positionY.setTargetAtTime(c.pos.y + 0.5, t, 0.03);
       v.panner.positionZ.setTargetAtTime(c.pos.z, t, 0.03);
-      v.gain.gain.setTargetAtTime(0.16 + c.throttle * 0.1, t, 0.08);
+      v.gain.gain.setTargetAtTime((0.16 + c.throttle * 0.1) * (ev ? 0.35 : 1), t, 0.08);
     }
     for (const [id, v] of this.voices) {
       if (!v.used) {
@@ -659,6 +791,27 @@ export class GameAudio {
     fire.start();
     half.start();
     return { fire, half, filter, panner, gain, used: false };
+  }
+
+  /** Turbo blow-off valve venting when you lift. */
+  private blowOff(strength: number) {
+    if (!this.ctx || !this.noise) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 2;
+    f.frequency.setValueAtTime(4200, t);
+    f.frequency.exponentialRampToValueAtTime(1400, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.07 * strength, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t, Math.random());
+    src.stop(t + 0.45);
   }
 
   /** A single exhaust pop. */
@@ -769,4 +922,8 @@ export class GameAudio {
 function smooth(a: number, b: number, x: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
+}
+
+function clamp01(x: number) {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
 }

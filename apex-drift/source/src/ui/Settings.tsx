@@ -59,7 +59,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           <div className="seg">
             {(['chase', 'hood', 'tv', 'orbit'] as const).map((c) => (
               <button key={c} className={settings.camera === c ? 'on' : ''} onClick={() => updateSettings({ camera: c })}>
-                {{ chase: 'Chase', hood: 'Bonnet', tv: 'TV', orbit: 'Orbit' }[c]}
+                {{ chase: 'Chase', hood: 'Cockpit', tv: 'TV', orbit: 'Orbit' }[c]}
               </button>
             ))}
           </div>

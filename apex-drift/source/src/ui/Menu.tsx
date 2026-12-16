@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { carById } from '../game/cars';
 import { useApp, set } from '../store/store';
 import { getGame } from '../game/instance';
 import { TopBar } from './TopBar';
@@ -101,7 +102,7 @@ export function Menu({ onOpenSettings }: { onOpenSettings: () => void }) {
                   <i className="paint-dot" style={{ background: paint.color }} />
                   {paint.name}
                 </span>
-                <span className="mc-sub">Change paint</span>
+                <span className="mc-sub">{carById(profile.equippedCar).name} · change car or paint</span>
               </button>
 
               <button className="menu-card" onClick={onOpenSettings}>

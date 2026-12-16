@@ -10,7 +10,7 @@ import type {
 import { createTransport, type Transport, type TransportEvents } from './transport';
 import { getBackend } from '../backend';
 import { set, toast } from '../store/store';
-import { TRACK_LAPS } from '../config';
+import { TRACK_LAPS, AI_ROSTER, AI_COUNT } from '../config';
 import { roomCode as makeCode } from '../lib/math';
 
 export interface SessionEvents {
@@ -78,6 +78,7 @@ export class NetSession {
       peerId: '',
       name: profile.name,
       color,
+      car: profile.equippedCar ?? 'apex-gt',
       priority: isHost ? 0 : Number.MAX_SAFE_INTEGER,
       ready: true,
       joinedAt: Date.now(),
@@ -157,17 +158,13 @@ export class NetSession {
   }
 
   addAI() {
-    const roster = [
-      { id: 'ai-viper', name: 'L. MORENO', color: '#a8160f' },
-      { id: 'ai-ghost', name: 'J. HALE', color: '#1d3f78' },
-      { id: 'ai-rook', name: 'K. TANAKA', color: '#e9eaec' },
-    ];
-    roster.forEach((r, i) => {
+    AI_ROSTER.slice(0, AI_COUNT).forEach((r, i) => {
       this.players.set(r.id, {
         uid: r.id,
         peerId: r.id,
         name: r.name,
         color: r.color,
+        car: r.car,
         priority: 500 + i,
         ready: true,
         isAI: true,

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { Vehicle } from './Vehicle';
 import { CarModel } from './CarModel';
-import { DamageState, packDamage } from './Damage';
+import { DamageState, packDamage, packParts } from './Damage';
+import { carById, performanceIndex, DEFAULT_CAR, type CarDef } from './cars';
 import type { Track } from './Track';
 import { clamp } from '../lib/math';
 
@@ -11,11 +12,23 @@ export interface AIObstacle {
   progress: number;
 }
 
-const AI_STYLES = [
-  { color: '#a8160f', accent: '#e8c21a' },
-  { color: '#1d3f78', accent: '#c8c8c8' },
-  { color: '#e9eaec', accent: '#b3121b' },
-];
+export interface AIStyle {
+  color: string;
+  accent: string;
+  car: string;
+  pace: number;
+  lane: number;
+}
+
+/** The power-to-weight every computer car is trimmed to, relative to the player's car. */
+export function balanceFor(def: CarDef, ref: CarDef) {
+  return {
+    power: clamp(performanceIndex(ref) / performanceIndex(def), 0.75, 1.3),
+    // the corner speeds come from the circuit's speed profile, worked out for
+    // the Apex GT's tyres, so every computer car gets that grip
+    grip: DEFAULT_CAR.phys.grip / def.phys.grip,
+  };
+}
 
 export class AIDriver {
   readonly vehicle: Vehicle;
@@ -38,7 +51,8 @@ export class AIDriver {
   braking = false;
   throttleOut = 0;
   brakeHeat = 0;
-  readonly damage = new DamageState();
+  readonly damage: DamageState;
+  readonly def: CarDef;
   private hint = -1;
   /** Driver character: pace (share of the limit) and preferred lane. */
   private pace: number;
@@ -49,15 +63,20 @@ export class AIDriver {
     id: string,
     name: string,
     spawn: { pos: THREE.Vector3; yaw: number },
-    styleIndex: number,
+    style: AIStyle,
+    ref: CarDef = DEFAULT_CAR,
   ) {
     this.id = id;
     this.name = name;
-    this.pace = [0.95, 0.925, 0.9][styleIndex % 3];
-    this.laneBias = [0, 0.6, -0.6][styleIndex % 3];
-    const style = AI_STYLES[styleIndex % AI_STYLES.length];
-    this.vehicle = new Vehicle(world, new CANNON.Vec3(spawn.pos.x, spawn.pos.y, spawn.pos.z), spawn.yaw);
-    this.model = new CarModel(style.color, style.accent, { castShadow: true });
+    this.pace = style.pace;
+    this.laneBias = style.lane;
+    this.def = carById(style.car);
+    this.vehicle = new Vehicle(world, new CANNON.Vec3(spawn.pos.x, spawn.pos.y, spawn.pos.z), spawn.yaw, this.def);
+    const bal = balanceFor(this.def, ref);
+    this.vehicle.powerTrim = bal.power;
+    this.vehicle.gripTrim = bal.grip;
+    this.damage = new DamageState(this.def, id.length * 97 + id.charCodeAt(3));
+    this.model = new CarModel(style.color, style.accent, { castShadow: true, def: this.def });
     this.model.group.position.copy(spawn.pos);
     this.model.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw, 0));
   }
@@ -181,7 +200,8 @@ export class AIDriver {
     const dist = Math.max(4, Math.hypot(tx, tz));
     this.lastAlpha = alpha;
     this.lastTarget.copy(target);
-    const steerRad = clamp(Math.atan((2 * 2.62 * Math.sin(alpha)) / dist), -0.55, 0.55);
+    const lock = this.def.phys.steerLock * 0.95;
+    const steerRad = clamp(Math.atan((2 * this.def.dims.wheelbase * Math.sin(alpha)) / dist), -lock, lock);
     this.lastSteer = steerRad;
 
     // speed from the circuit's speed profile, looking a little ahead
@@ -196,6 +216,8 @@ export class AIDriver {
       else if (gap < -0.08) targetSpeed *= 0.95;
     }
     targetSpeed *= difficulty;
+    // a damaged car is driven to what it has left: a flat tyre or bent corner costs corner speed
+    targetSpeed *= Math.sqrt(Math.min(...this.vehicle.damage.grip));
     if (Math.abs(near.lateral) > track.halfWidth + 1) targetSpeed = Math.min(targetSpeed, 18);
 
     const err = targetSpeed - speed;
@@ -238,6 +260,7 @@ export class AIDriver {
       nit: false,
       dr: false,
       dm: packDamage(this.damage),
+      dc: packParts(this.damage),
       bk: this.braking,
     };
   }

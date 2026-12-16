@@ -2140,3 +2140,94 @@ button.menu-card:disabled {
     left: 12px;
   }
 }
+
+.damage-gauge .dmg-warn {
+  color: #ff7a1a;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.car-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 700px) {
+  .car-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.car-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: all 0.18s ease;
+}
+
+.car-card:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 106, 48, 0.06);
+}
+
+.car-card.equipped {
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 20px rgba(255, 106, 48, 0.1);
+}
+
+.car-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.car-class {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.car-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.car-on {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+
+.car-blurb {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim, rgba(230, 230, 230, 0.65));
+}
+
+.car-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(240, 240, 240, 0.8);
+}
+
+.garage-sub {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin: 4px 0 8px;
+  color: var(--text-dim, rgba(230, 230, 230, 0.65));
+}

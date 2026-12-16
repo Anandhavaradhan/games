@@ -13,12 +13,12 @@ import { GameAudio } from './Audio';
 import { Input } from './Input';
 import { NetSession } from '../net/session';
 import { set, toast, updateHud, getState, callout } from '../store/store';
-import { DamageState, surfacePoint, zoneCentre, zonePush, packDamage, ZONE_NAMES, type Zone } from './Damage';
+import { DamageState, surfacePoint, zoneCentre, zonePush, packDamage, packParts, ZONE_NAMES, CORNER_NAMES, type Zone, type DamageEvent } from './Damage';
 import type { DebrisPiece } from './CarModel';
-import { CAR } from './carSpec';
+import { carById, type CarDef } from './cars';
 import { formatTime } from '../lib/math';
 import { getBackend } from '../backend';
-import { CAR_PAINTS, REWARD_TABLE, BEST_LAP_BONUS, TRACK_LAPS, AI_COUNT } from '../config';
+import { CAR_PAINTS, REWARD_TABLE, BEST_LAP_BONUS, TRACK_LAPS, AI_COUNT, AI_ROSTER } from '../config';
 import type { CarSnapshot, NetPlayer, ResultRow } from '../types';
 import { clamp } from '../lib/math';
 import { drivingHelp, type HelpInput, type HelpLevel } from './DrivingHelp';
@@ -47,7 +47,10 @@ interface CrashTarget {
   name: string;
 }
 
-const HALF_EXTENTS = new CANNON.Vec3(CAR.width / 2 - 0.02, 0.32, CAR.length / 2 - 0.04);
+/** Solid box for a car we only draw (another player's, or the host's AI). */
+function halfExtents(def: CarDef) {
+  return new CANNON.Vec3(def.dims.width / 2 - 0.02, 0.32, def.dims.length / 2 - 0.04);
+}
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -107,6 +110,9 @@ export class Game {
   private lastSpeed = 0;
   private frameCount = 0;
   private playerDamage = new DamageState();
+  private heroCar = '';
+  private playerDef: CarDef = carById(undefined);
+  private overheatWarned = 0;
   private crashTargets: CrashTarget[] = [];
   private brakeHeat = 0;
   private draft = 0;
@@ -272,7 +278,9 @@ export class Game {
     const profile = getState().profile;
     const paint = this.paintFor(profile?.equippedColor ?? 'cyan');
     this.heroPaint = paint.id;
-    this.hero = new CarModel(paint.color, paint.accent, { castShadow: true });
+    const def = carById(profile?.equippedCar);
+    this.heroCar = def.id;
+    this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def });
     const spawn = this.showroomSpot();
     this.hero.group.position.set(0, 0, 0);
     this.hero.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw + 0.35, 0));
@@ -294,7 +302,16 @@ export class Game {
   refreshHero() {
     const profile = getState().profile;
     const paint = this.paintFor(profile?.equippedColor ?? 'cyan');
-    if (this.hero && paint.id !== this.heroPaint) {
+    const def = carById(profile?.equippedCar);
+    if (this.hero && def.id !== this.heroCar) {
+      // a different car: swap the model on the showroom turntable
+      this.heroPivot.remove(this.hero.group);
+      this.hero.dispose();
+      this.heroCar = def.id;
+      this.heroPaint = paint.id;
+      this.hero = new CarModel(paint.color, paint.accent, { castShadow: true, def });
+      this.heroPivot.add(this.hero.group);
+    } else if (this.hero && paint.id !== this.heroPaint) {
       this.heroPaint = paint.id;
       this.hero.setPaint(paint.color, paint.accent);
     }
@@ -394,20 +411,26 @@ export class Game {
 
     const profile = getState().profile;
     const paint = this.paintFor(profile?.equippedColor ?? 'cyan');
-    const spawn = this.track.spawnPoints[AI_COUNT];
+    const def = carById(profile?.equippedCar);
+    this.playerDef = def;
+    this.playerDamage = new DamageState(def, 7);
+    const spawn = this.track.spawnPoints[this.playerSlot()];
     const vehicle = new Vehicle(
       this.physics,
       new CANNON.Vec3(spawn.pos.x, 0.9, spawn.pos.z),
       spawn.yaw,
+      def,
     );
     vehicle.surfaceAt = this.track.makeSurfaceSampler();
     vehicle.assists = getState().settings.assists !== false;
-    const model = new CarModel(paint.color, paint.accent, { castShadow: true });
+    const model = new CarModel(paint.color, paint.accent, { castShadow: true, def });
     model.group.position.set(spawn.pos.x, 0, spawn.pos.z);
     model.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw, 0));
     this.scene.add(model.group);
     this.player = { vehicle, model };
-    this.playerDamage.reset();
+    this.audio.setCar(def);
+    const seat = def.style.seat;
+    this.cameraRig.eye = new THREE.Vector3(seat.x, seat.y + 0.76 - RIDE_HEIGHT, seat.z - 0.04);
     this.registerCrash(vehicle, model, this.playerDamage, true, profile?.name ?? 'You');
 
     if (session.isHost) this.spawnAI();
@@ -421,49 +444,62 @@ export class Game {
     if (session.isHost) session.startRace();
   }
 
+  /** Grid slot for this player: rivals fill the front, people line up behind. */
+  private playerSlot() {
+    const s = this.session;
+    if (!s) return AI_COUNT;
+    const humans = [...s.players.values()]
+      .filter((p) => !p.isAI)
+      .sort((a, b) => a.priority - b.priority || a.peerId.localeCompare(b.peerId));
+    const rank = Math.max(0, humans.findIndex((p) => p.peerId === s.me.peerId));
+    return Math.min(this.track.spawnPoints.length - 1, AI_COUNT + rank);
+  }
+
   private spawnAI() {
-    const names = ['L. MORENO', 'J. HALE', 'K. TANAKA'];
-    const ids = ['ai-viper', 'ai-ghost', 'ai-rook'];
-    for (let i = 0; i < AI_COUNT; i++) {
+    const roster = AI_ROSTER.slice(0, AI_COUNT);
+    for (let i = 0; i < roster.length; i++) {
+      const r = roster[i];
       const spawn = this.track.spawnPoints[i];
-      const ai = new AIDriver(this.physics, ids[i], names[i], spawn, i);
+      const ai = new AIDriver(this.physics, r.id, r.name, spawn, r, this.playerDef);
       ai.vehicle.surfaceAt = this.track.makeSurfaceSampler();
       this.scene.add(ai.model.group);
       this.ai.push(ai);
-      this.registerCrash(ai.vehicle, ai.model, ai.damage, false, names[i]);
+      this.registerCrash(ai.vehicle, ai.model, ai.damage, false, r.name);
     }
   }
 
   private spawnAIFromSnapshots() {
     if (!this.session || this.ai.length > 0) return;
     const entries = [...this.session.aiCars.entries()];
-    const names = ['L. MORENO', 'J. HALE', 'K. TANAKA'];
-    const ids = ['ai-viper', 'ai-ghost', 'ai-rook'];
-    for (let i = 0; i < AI_COUNT; i++) {
+    const roster = AI_ROSTER.slice(0, AI_COUNT);
+    const ids = roster.map((r) => r.id);
+    for (let i = 0; i < roster.length; i++) {
+      const r = roster[i];
       const snap = entries.find(([id]) => id === ids[i])?.[1];
       const spawn = snap
         ? { pos: new THREE.Vector3(snap.p[0], 0, snap.p[2]), yaw: Math.atan2(2 * (snap.q[3] * snap.q[1] + snap.q[0] * snap.q[2]), 1 - 2 * (snap.q[1] * snap.q[1] + snap.q[2] * snap.q[2])) }
         : this.track.spawnPoints[i];
-      const ai = new AIDriver(this.physics, ids[i], names[i], spawn, i);
+      const ai = new AIDriver(this.physics, r.id, r.name, spawn, r, this.playerDef);
       if (snap) {
         ai.lap = Math.max(1, snap.lap);
         ai.s = snap.pr;
         ai.lastS = snap.pr;
         ai.finished = snap.ft > 0;
         if (snap.dm) {
-          // carry the dents over from the old host's picture of this car
+          // carry the dents and broken parts over from the old host's picture of this car
+          ai.damage.setFrom(snap.dm, snap.dc);
           for (let z = 0; z < 4; z++) {
             if (snap.dm[z] > 0.02) {
-              ai.damage.zones[z] = snap.dm[z];
-              ai.model.applyDamage(zoneCentre(z as Zone), zonePush(z as Zone), snap.dm[z], snap.dm[z], z);
+              ai.model.applyDamage(zoneCentre(z as Zone, ai.def.dims), zonePush(z as Zone), snap.dm[z], snap.dm[z], z);
             }
           }
+          ai.model.setDamageState(ai.damage.corners, ai.damage.tyres);
         }
       }
       ai.vehicle.surfaceAt = this.track.makeSurfaceSampler();
       this.scene.add(ai.model.group);
       this.ai.push(ai);
-      this.registerCrash(ai.vehicle, ai.model, ai.damage, false, names[i]);
+      this.registerCrash(ai.vehicle, ai.model, ai.damage, false, r.name);
       // the remote copy of this car is replaced by the real one
       const rc = this.remotes.get(ids[i]);
       if (rc) {
@@ -502,6 +538,7 @@ export class Game {
     this.lastPos = 0;
     this.finalLapShown = false;
     this.smokeNoticeShown = false;
+    this.overheatWarned = 0;
     this.effects.reset();
     this.playerDamage.reset();
     this.player.model.repair();
@@ -513,7 +550,7 @@ export class Game {
       r.model.repair();
     }
 
-    const spawn = this.track.spawnPoints[AI_COUNT];
+    const spawn = this.track.spawnPoints[this.playerSlot()];
     this.player.vehicle.reset(new CANNON.Vec3(spawn.pos.x, 0.95, spawn.pos.z), spawn.yaw);
     this.player.model.group.position.set(spawn.pos.x, 0, spawn.pos.z);
     this.player.model.group.quaternion.setFromEuler(new THREE.Euler(0, spawn.yaw, 0));
@@ -943,15 +980,17 @@ export class Game {
     if (nLocal.lengthSq() < 1e-6) return;
     nLocal.normalize();
     const contact = worldPoint.clone().sub(new THREE.Vector3(v.position.x, 0, v.position.z)).applyQuaternion(inv);
-    const local = surfacePoint(nLocal.clone().negate());
-    if (Math.abs(nLocal.x) > Math.abs(nLocal.z)) local.z = clamp(contact.z, -CAR.length / 2 + 0.35, CAR.length / 2 - 0.35);
-    else local.x = clamp(contact.x, -CAR.width / 2 + 0.25, CAR.width / 2 - 0.25);
+    const dims = v.def.dims;
+    const local = surfacePoint(nLocal.clone().negate(), 0.55, dims);
+    if (Math.abs(nLocal.x) > Math.abs(nLocal.z)) local.z = clamp(contact.z, -dims.length / 2 + 0.35, dims.length / 2 - 0.35);
+    else local.x = clamp(contact.x, -dims.width / 2 + 0.25, dims.width / 2 - 0.25);
 
     const hit = t.damage.hit(local, nLocal, speed);
     if (!hit) return;
     t.cool = 0.15;
     const level = t.damage.zones[hit.zone];
     const pieces = t.model.applyDamage(hit.local, hit.push, hit.added, level, hit.zone);
+    t.model.setDamageState(t.damage.corners, t.damage.tyres);
     this.spawnDebris(t.model, pieces, new THREE.Vector3(v.chassis.velocity.x, 0, v.chassis.velocity.z), mine ? 1 : clamp(1 - dist / 90, 0, 1));
 
     if (mine) {
@@ -965,6 +1004,47 @@ export class Game {
         toast('Engine damaged: power is down', 'warn', 3200);
       }
     }
+  }
+
+  /** Tell the driver what broke, once per fault, in plain words. */
+  private damageEvents(events: DamageEvent[], d: DamageState) {
+    for (const e of events) {
+      switch (e.kind) {
+        case 'puncture':
+          callout('Puncture', `${CORNER_NAMES[e.corner]} tyre losing air`, 'bad', 2400);
+          break;
+        case 'burst':
+          callout('Tyre burst', `${CORNER_NAMES[e.corner]} is on the rim`, 'bad', 2600);
+          break;
+        case 'flat':
+          callout('Flat tyre', `${CORNER_NAMES[e.corner]}: grip and braking down`, 'bad', 2400);
+          break;
+        case 'suspension':
+          callout('Suspension broken', `${CORNER_NAMES[e.corner]} corner is sitting low`, 'bad', 2400);
+          break;
+        case 'steering':
+          callout('Steering bent', `the car pulls to the ${e.corner === 0 || e.corner === 2 ? 'left' : 'right'}`, 'bad', 2400);
+          break;
+        case 'engine':
+          toast('Engine damaged: power and top speed are down', 'warn', 3200);
+          this.smokeNoticeShown = true;
+          break;
+        case 'radiator':
+          toast('Radiator holed: the engine will run hot', 'warn', 3200);
+          break;
+        case 'overheat':
+          callout('Overheating', 'ease off to let the engine cool', 'bad', 2600);
+          break;
+        case 'gearbox':
+          toast('Gearbox damaged: shifts are slow and can miss', 'warn', 3200);
+          break;
+        case 'aero':
+          toast(`${e.end === 'front' ? 'Front splitter' : 'Rear wing'} damaged: less downforce`, 'warn', 2800);
+          break;
+      }
+    }
+    events.length = 0;
+    void d;
   }
 
   private spawnDebris(model: CarModel, pieces: DebrisPiece[], vel: THREE.Vector3, loud: number) {
@@ -989,19 +1069,29 @@ export class Game {
       const d = t.damage;
       const v = t.vehicle;
       if (mode === 'full') {
-        v.powerMul = d.power;
-        v.dragMul = d.dragMul;
-        v.toe = d.toe;
+        // leaks, heat and wear carry on between hits, then set how the car drives
+        d.tick(dt, v.load, v.speed);
+        d.apply(v.damage);
       } else {
-        v.powerMul = 1;
-        v.dragMul = 1;
-        v.toe = 0;
+        v.damage.reset();
+        d.events.length = 0;
       }
+      if (t.isPlayer) this.damageEvents(d.events, d);
+      else d.events.length = 0;
+      if (mode === 'full' && this.frameCount % 15 === 0) t.model.setDamageState(d.corners, d.tyres);
       if (mode !== 'off' && smokeTick && d.smoke > 0) {
-        const p = t.model.group.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.95, 1.35));
+        const p = t.model.group.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.95, d.engineZ));
         this.effects.engineSmoke(p, new THREE.Vector3(v.chassis.velocity.x, 0, v.chassis.velocity.z), d.smoke);
       }
+      // a corner dragging on the road throws sparks
+      if (mode !== 'off' && v.scrape > 0.05 && v.speed > 4 && this.frameCount % 2 === 0) {
+        const off = v.offsets[v.scrapeWheel] ?? v.offsets[0];
+        const p = t.model.group.localToWorld(new THREE.Vector3(off[0], 0.08, off[2]));
+        const back = new THREE.Vector3(-v.chassis.velocity.x, 0, -v.chassis.velocity.z).normalize();
+        this.effects.wallSparks(p, back, v.speed * 0.5 * v.scrape);
+      }
     }
+    if (this.player) this.audio.setDamageSound(this.player.vehicle, mode === 'full');
     // slipstream: tucked in behind another car cuts the drag
     if (this.player) {
       const target = this.draftFor(this.player.vehicle);
@@ -1064,12 +1154,12 @@ export class Game {
     const cars: import('./Audio').OpponentSound[] = [];
     for (const a of this.ai) {
       const v = a.vehicle;
-      cars.push({ id: a.id, pos: v.position, vel: v.chassis.velocity, rpm: v.rpmNorm, throttle: a.throttleOut });
+      cars.push({ id: a.id, pos: v.position, vel: v.chassis.velocity, rpm: v.rpmNorm, throttle: a.throttleOut, sound: a.def.sound, rpmLimit: a.def.phys.rpmLimit });
     }
     for (const [id, r] of this.remotes) {
       if (!r.model.group.visible) continue;
       const sp = Math.hypot(r.vel.x, r.vel.z);
-      cars.push({ id, pos: r.model.group.position, vel: r.vel, rpm: clamp(0.25 + ((sp * 3.6) % 60) / 80 + sp / 300, 0.12, 1), throttle: 0.6 });
+      cars.push({ id, pos: r.model.group.position, vel: r.vel, rpm: clamp(0.25 + ((sp * 3.6) % 60) / 80 + sp / 300, 0.12, 1), throttle: 0.6, sound: r.model.def.sound, rpmLimit: r.model.def.phys.rpmLimit });
     }
     this.audio.opponents(cars, {
       pos: cam.position,
@@ -1094,6 +1184,8 @@ export class Game {
     player.model.group.position.set(v.position.x, 0, v.position.z);
     player.model.group.quaternion.copy(q);
     player.model.setBodyTilt(v.bodyPitch, v.bodyRoll);
+    // in the driver's seat the camera is the driver's head
+    player.model.setDriverVisible(this.cameraRig.mode !== 'hood' || !!this.freeCam);
     player.model.setWheelState(v.steerAngle, v.speed, dt, v.wheelSpinRate);
 
     const braking = (this.input.brake > 0.1 && v.gear > 0) || this.input.handbrake;
@@ -1143,6 +1235,7 @@ export class Game {
       nit: this.input.nitro && this.nitro > 0.02,
       dr: this.drifting,
       dm: packDamage(this.playerDamage),
+      dc: packParts(this.playerDamage),
       bk: this.input.brake > 0.1 && v.gear > 0,
     };
     session.setMyCar(snap);
@@ -1165,10 +1258,11 @@ export class Game {
       if (!rc) {
         const meta = session.players.get(id);
         const paint = this.paintFor(meta?.color ?? 'cyan');
-        const model = new CarModel(paint.color, paint.accent, { castShadow: true });
+        const def = carById(meta?.car);
+        const model = new CarModel(paint.color, paint.accent, { castShadow: true, def });
         model.group.visible = true;
         this.scene.add(model.group);
-        const body = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, shape: new CANNON.Box(HALF_EXTENTS) });
+        const body = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, shape: new CANNON.Box(halfExtents(def)) });
         body.position.set(entry.snap.p[0], RIDE_HEIGHT, entry.snap.p[2]);
         body.quaternion.set(entry.snap.q[0], entry.snap.q[1], entry.snap.q[2], entry.snap.q[3]);
         this.physics.addBody(body);
@@ -1178,7 +1272,7 @@ export class Game {
           stale: 0,
           isAI: !!meta?.isAI,
           body,
-          damage: new DamageState(),
+          damage: new DamageState(def),
           prev: new THREE.Vector3(entry.snap.p[0], 0, entry.snap.p[2]),
           vel: new THREE.Vector3(),
           name: meta?.name ?? 'Driver',
@@ -1233,9 +1327,13 @@ export class Game {
       if (add > 0.03) {
         zones[z] = dm[z];
         if ((getState().settings.damage ?? 'full') === 'off') continue;
-        const pieces = rc.model.applyDamage(zoneCentre(z as Zone), zonePush(z as Zone), add, dm[z], z);
+        const pieces = rc.model.applyDamage(zoneCentre(z as Zone, rc.damage.dims), zonePush(z as Zone), add, dm[z], z);
         this.spawnDebris(rc.model, pieces, rc.vel, clamp(1 - dist / 90, 0, 1));
       }
+    }
+    if (snap.dc && snap.dc.length >= 8) {
+      rc.damage.setFrom(dm, snap.dc);
+      rc.model.setDamageState(rc.damage.corners, rc.damage.tyres);
     }
     if (rc.damage.smoke > 0 && this.frameCount % 3 === 0) {
       /* smoke is drawn every frame in applyRemote */
@@ -1276,7 +1374,7 @@ export class Game {
     rc.body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
     rc.body.velocity.set(rc.vel.x, 0, rc.vel.z);
     if (rc.damage.smoke > 0 && this.frameCount % 3 === 0 && (getState().settings.damage ?? 'full') !== 'off') {
-      const p = rc.model.group.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.95, 1.35));
+      const p = rc.model.group.localToWorld(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.95, rc.damage.engineZ));
       this.effects.engineSmoke(p, rc.vel, rc.damage.smoke);
     }
   }
@@ -1384,6 +1482,13 @@ export class Game {
       offroad: this.offroad,
       finished: this.finished,
       damage: packDamage(this.playerDamage),
+      parts: {
+        corners: this.playerDamage.corners.map((c) => Math.round(c * 50) / 50),
+        tyres: this.playerDamage.tyres.map((c) => Math.round(c * 50) / 50),
+        engine: Math.round(this.playerDamage.engine * 50) / 50,
+        gearbox: Math.round(this.playerDamage.gearbox * 50) / 50,
+        temp: Math.round(this.playerDamage.temp * 50) / 50,
+      },
       draft: Math.round(this.draft * 20) / 20,
     });
   }

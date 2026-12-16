@@ -75,7 +75,7 @@ export default function App() {
         game.cameraRig.mode = state.settings.camera;
       }
     }
-    const pid = state.profile?.uid ?? null;
+    const pid = state.profile ? `${state.profile.uid}|${state.profile.equippedColor}|${state.profile.equippedCar ?? ''}` : null;
     if (pid !== lastProfile.current) {
       lastProfile.current = pid;
       game.refreshHero();

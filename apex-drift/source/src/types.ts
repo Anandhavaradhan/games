@@ -13,6 +13,8 @@ export interface PlayerProfile {
   };
   ownedColors: string[];
   equippedColor: string;
+  /** Car in the garage (older profiles have none: the Apex GT). */
+  equippedCar?: string;
   createdAt: number;
 }
 
@@ -29,6 +31,8 @@ export interface PlayerMeta {
   peerId: string;
   name: string;
   color: string;
+  /** Car id (older clients send none: the Apex GT). */
+  car?: string;
   priority: number;
   ready: boolean;
   isAI?: boolean;
@@ -52,6 +56,8 @@ export interface CarSnapshot {
   dm?: [number, number, number, number];
   /** Brake lights on. */
   bk?: boolean;
+  /** Corner damage then tyre pressure, eight numbers 0..1. */
+  dc?: number[];
 }
 
 export interface RaceState {
