@@ -567,6 +567,8 @@ export class Game {
       this.player.vehicle.quaternion.z,
       this.player.vehicle.quaternion.w,
     );
+    // every start (first race, Race again, host restart) uses the same camera view and framing
+    this.cameraRig.resetForRace(getState().settings.camera);
     this.cameraRig.snapTo(
       new THREE.Vector3(this.player.vehicle.position.x, this.player.vehicle.position.y, this.player.vehicle.position.z),
       q,

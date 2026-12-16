@@ -142,6 +142,20 @@ export class ChaseCamera {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Puts the camera back to the same starting state for a race: chosen view, no shake, default lens. */
+  resetForRace(mode: CameraMode) {
+    this.mode = mode;
+    this.cinematic = false;
+    this.shake = 0;
+    this.orbitAngle = 0;
+    this.tvActive = -1;
+    this.tvHint = -1;
+    this.tvVel.set(0, 0, 0);
+    this.fov = mode === 'hood' ? 66 : 58;
+    this.camera.fov = this.fov;
+    this.camera.updateProjectionMatrix();
+  }
+
   snapTo(carPos: THREE.Vector3, carQuat: THREE.Quaternion) {
     const forward = this.tmpA.set(0, 0, 1).applyQuaternion(carQuat);
     this.pos.copy(carPos).addScaledVector(forward, -8).add(this.tmpB.set(0, 3.2, 0));
