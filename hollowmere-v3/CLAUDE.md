@@ -65,6 +65,9 @@ Everything here is optional at run time: if `look.js`, `props.js`, `hunter.js` o
 
 ## The ghost and the sound (looks and sound only)
 - `sound.js` + `assets/a/*.mp3`: real recordings. `SFX.*` keeps its old names and callers; the block after `SFX` swaps each one for a recording once that file has arrived, and the made-up sound plays until then. Wind, rain, breath and drone are `BEDS`.
+- Each floor has its own air (`bed0` cellar, `bed1` ground, `bed2` bedrooms, `bed3` attic), `voices` whispers louder as the night goes on, `dread` rises as a hunter nears, `strings` plays in a chase, `title` replaces the made-up menu music under the same MUSIC switch. `BEDS.hush=seconds` makes the house hold its breath: use it before a scare.
+- Levels: rooms sit near -30 dBFS and scares near -10, with a limiter after the compressor. Keep that gap; louder rooms make weaker scares.
+- The opening story plays recordings too (`rec` in `HMStory.play`). Nothing may cover its voice.
 - `haunt.js`: the ghost, a second body (`HUNTER.ghost(phantom)`), not a hunter. She can't touch, reveal, slow or kill anyone, and nothing about her goes to the network. Scenes are generators in `S`; the director in `H.tick` picks them (quiet first, no repeats, never while the hunter hunts or is near). Test one with `?debug=1` and `__hm.HAUNT.play('closer')`.
 - JUMPSCARES off: she is never shown, only sounds and failing lights. Easy and co-op: she keeps her distance (no lunge). PHOTOSENSITIVITY reduced: no lightning scene.
 - `LOOK.U.uDead0` (hunter) and `uDead1` (ghost) put out the candlelight around them. `LOOK.cand` is how strong candlelight is; the house is meant to be dark enough to need the torch.

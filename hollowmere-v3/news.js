@@ -21,7 +21,7 @@ export const NEWS = [
     tag: 'NEW',
     title: 'There is a ghost in the house',
     body: 'Someone else walks these floors now. She is not the hunter and she cannot take you, but she will find you: at the end of a hall, behind you, in the lightning, on the ceiling. If you hear crying, think twice before you follow it.\n\n' +
-      'The house is much darker, so your torch matters, and candles die when something is near. Every sound is new and made from real recordings. Wear headphones.\n\n' +
+      'The house is much darker, so your torch matters, and candles die when something is near. Every sound is new and made from real recordings: whispers in the walls, a choir upstairs with nobody in it, a child calling. Wear headphones.\n\n' +
       'It is properly frightening. If that is too much, turn off JUMPSCARES in the settings and she will never show herself, or play on EASY, where she keeps her distance. The rules, co-op and leaderboard have not changed.'
   },
   {

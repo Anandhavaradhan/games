@@ -4619,7 +4619,7 @@ function animateMonster(dt,t){
   /* hunting, its eyes burn: two red pins coming at you through the dark */
   const burn=hunt||caught;
   mon.eyes.forEach(e=>{e.material.color.setHex(burn?0xff2a10:0xdfe8ff);e.material.fog=!burn;
-    e.material.opacity=burn?0.85+Math.random()*0.15:Math.min(0.8,shine);e.scale.setScalar(burn?0.05+Math.sin(t*9)*0.008:0.007+shine*0.009);});
+    e.material.opacity=burn?0.85+Math.random()*0.15:Math.min(0.8,shine);/* pins of light, not lamps: they stay small however close it comes */ e.scale.setScalar(burn?Math.max(0.011,Math.min(0.05,_hv.distanceTo(camera.position)*0.013))*(1+Math.sin(t*9)*0.15):0.007+shine*0.009);});
   mon.skirt.forEach((sk,i)=>{sk.rotation.x=mon.legs[i].th.rotation.x*0.5+0.06;sk.rotation.z=(i?1:-1)*0.03;});
   if(mon.shroud){mon.shroud.rotation.x=Math.min(0.55,mon.spd*0.07)+(moving?Math.abs(sw)*0.05:Math.sin(t*0.8)*0.02)-mon.hunch*0.25;
     mon.shroud.rotation.z=Math.sin(ph*0.5+0.6)*0.05*(moving?1:0.3);}
