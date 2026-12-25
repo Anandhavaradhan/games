@@ -51,3 +51,14 @@ Wearing any other skin, or taking GOD off, goes back to the player's own skin, t
 While GOD is worn, every skin and trinket skin dossier has GIVE TO GOD (`godDress`): GOD can wear any of them, owned or not, kept on the device in `hm_glook` (`godLook` / `godTLook`, best by default).
 Admins can lend it from admin.html (player drawer, GOD skin: 1 hour, 1 day or 7 days, or take it back). It is stored in `godPass/{uid}` (`until`),
 which only admins can write and only that player can read. `godCheck` watches it (`cloud.watchGodPass`) and `godPass` drops it when `until` passes. Never in the news.
+
+## The realistic look (looks only)
+Everything here is optional at run time: if `look.js`, `props.js`, `hunter.js` or a file in `assets/` does not load, the older painted surfaces, box furniture and jointed hunter are used.
+- `look.js`: the light. `LOOK.bake` works out the light of every flame and window (two bounces) in a worker and keeps it in three small 3D textures that every MeshStandardMaterial reads (`LOOK.patch`). `LOOK.camera` is the camera pass: HDR target, contact shadows, lit air, bloom, auto exposure, AgX curve. `LOOK.air` holds the mist and exposure numbers.
+- A new light source must be in `CANDLE_PTS` / `lightSpot` before the light is baked, or it will not light the room.
+- `props.js`: furniture. `prop(parent,name,x,y,z,ry,scale,fallback)` places a model from `assets/m/models.json`.
+- `hunter.js`: one skinned body hung on the groups made by `buildMonsterPlain`. `animateMonster` still moves the same joints; do not rename or re-parent them, and keep their rest positions.
+- `assets/s`: surfaces as `_c` colour, `_n` normal, `_a` (occlusion, roughness, height). `scan(name,colour,fallback)` loads them.
+- `govern()` lowers the drawing size, then the camera quality, when frames stay slow. `?pin=1` turns it off for tests.
+- Never switch lights off with `visible`; set the intensity to 0. Changing the number of lights rebuilds every shader and the game stutters.
+- Sources and licences are in `CREDITS.md`.

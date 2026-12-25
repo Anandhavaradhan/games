@@ -1085,6 +1085,11 @@ const CDNS=[
 for(const url of CDNS){try{THREE=await import(url);if(THREE&&THREE.WebGLRenderer)break;THREE=null;}catch(e){console.warn('CDN failed:',url,e);}}
 if(!THREE){fatal('Could not load three.js from any CDN. An internet connection is required.');throw new Error('three.js failed to load');}
 
+/* light, air and camera live in look.js; without it the house still stands, just plainer */
+let LOOK=null;
+try{LOOK=(await import('./look.js')).default(THREE);LOOK.moon=!((window.matchMedia&&matchMedia('(pointer: coarse)').matches)&&(navigator.hardwareConcurrency||8)<8);LOOK.patch();}
+catch(e){console.warn('look.js unavailable',e);LOOK=null;}
+
 const isTouch=(window.matchMedia&&matchMedia('(pointer: coarse)').matches)||('ontouchstart' in window)||navigator.maxTouchPoints>0;
 
 /* the OS "reduce motion" switch picks the calm defaults; the settings panel can still change them */
@@ -2141,9 +2146,9 @@ let renderer;
 try{renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}
 catch(e){fatal('WebGL is not available in this browser, so the 3D game cannot render.');throw e;}
 const QUAL={
-  high:  {pr:1.6, shadow:1024,post:true, bloom:true, msaa:4},
-  medium:{pr:1.2, shadow:512, post:true, bloom:false,msaa:0},
-  low:   {pr:1.0, shadow:0,   post:false,bloom:false,msaa:0}};
+  high:  {pr:1.6, shadow:1024,post:true, cam:{msaa:4,ao:[3,5],air:16,airDiv:2,bloom:1,eye:1,sharp:1},pom:14},
+  medium:{pr:1.2, shadow:512, post:true, cam:{msaa:2,ao:[2,4],air:9,airDiv:4,bloom:1,eye:1,sharp:0},pom:0},
+  low:   {pr:1.0, shadow:0,   post:false,cam:null,pom:0}};
 if(!QUAL[settings.quality])settings.quality=isTouch?'medium':'high';
 const GQ=()=>QUAL[settings.quality]||QUAL.high;
 /* texture detail is fixed at load; the quality setting changes the rest live */
@@ -2155,7 +2160,7 @@ renderer.shadowMap.enabled=GQ().shadow>0;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x020203);
-scene.fog=new THREE.FogExp2(0x020203,0.052);
+scene.fog=new THREE.FogExp2(0x020203,0.052);   /* only without the camera pass: there the air itself is lit */
 /* what shiny things reflect: a dim room, two candle-warm patches and a cold window, prefiltered once.
    It is dark on purpose, so it adds almost no light to the walls, only real highlights to brass, glass,
    varnish, wet stone and water. */
@@ -2178,7 +2183,8 @@ for(let f=3;f<NF-1;f++)hideSpots0.push({x:C(5,1)[0],z:C(5,1)[1],f},{x:C(18,14)[0
 camera.rotation.order='YXZ';
 /* almost nothing lights the house on its own: a cold bounce so walls read, and the moon for lightning */
 const hemi=new THREE.HemisphereLight(0x7d8aa6,0x2a2018,1.7);scene.add(hemi);
-const moon=new THREE.DirectionalLight(0x9db2e8,0.04);moon.position.set(-18,30,40);scene.add(moon);
+const HEMI_K=LOOK?0.05:1;
+const moon=new THREE.DirectionalLight(0x9db2e8,0.04);moon.position.set(-18,30,40);if(!LOOK)scene.add(moon);   /* with look.js the moon comes in through the panes */
 
 /* ---------- procedural texture kit ---------- */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
@@ -2564,8 +2570,10 @@ const grimeTex=(function(){const d=new Uint8Array(FS*FS*4);
   for(let i=0;i<FS*FS;i++){const x=i%FS,y=(i/FS)|0;const v=sf(FC,x,y)*0.7+sf(FA,x*0.5,y*0.5)*0.3;d[i*4]=Math.max(0,Math.min(255,(v-0.2)*1.6*255));d[i*4+3]=255;}
   const t=new THREE.DataTexture(d,FS,FS);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;return t;})();
 /* su/sv: metres per texture repeat. atlas: the texture spans one floor's full wall height.
-   ao: 1 = wall (darker at the skirting), 2 = floor (darker along walls) */
-function worldMap(mat,su,sv,atlas,ao){
+   ao: 1 = wall (darker at the skirting), 2 = floor (darker along walls).
+   opt.depth: metres of relief read from the scan's height (HIGH quality only); opt.damp: the cellar's rising damp */
+function worldMap(mat,su,sv,atlas,ao,opt){
+  opt=opt||{};const pom=opt.depth&&GQ().pom?GQ().pom:0;
   mat.onBeforeCompile=function(sh){
     sh.uniforms.uWS={value:new THREE.Vector4(su,sv,FH,atlas?1:0)};
     sh.uniforms.uOcc={value:occTex};sh.uniforms.uGrime={value:grimeTex};
@@ -2594,63 +2602,103 @@ function worldMap(mat,su,sv,atlas,ao){
 #ifdef USE_ROUGHNESSMAP
   vRoughnessMapUv=wuv;
 #endif
+#ifdef USE_AOMAP
+  vAoMapUv=wuv;
+#endif
 }`);
-    sh.fragmentShader='uniform vec4 uWS;\nuniform vec4 uAO;\nuniform sampler2D uOcc;\nuniform sampler2D uGrime;\nvarying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vLY;\n'+
+    let fs='uniform vec4 uWS;\nuniform vec4 uAO;\nuniform sampler2D uOcc;\nuniform sampler2D uGrime;\nvarying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vLY;\n'+
       sh.fragmentShader.replace('#include <map_fragment>',
 `#include <map_fragment>
+float hmDamp=0.0;
 {float ao=1.0;
- if(uAO.x>0.5&&uAO.x<1.5){ao*=mix(0.42,1.0,smoothstep(0.0,0.75,vLY))*mix(0.62,1.0,smoothstep(uWS.z,uWS.z-0.9,vLY));}
+ if(uAO.x>0.5&&uAO.x<1.5){ao*=mix(${LOOK?'0.72':'0.42'},1.0,smoothstep(0.0,0.75,vLY))*mix(${LOOK?'0.8':'0.62'},1.0,smoothstep(uWS.z,uWS.z-0.9,vLY));}
  if(uAO.x>1.5){float fl=floor((vWPos.y+0.5)/uWS.z);
    vec2 oc=vec2((fl*uAO.y+vWPos.x/uAO.w)/(uAO.y*4.0),vWPos.z/uAO.w/uAO.z);
-   ao*=1.0-0.6*texture2D(uOcc,oc).r;}
+   ao*=1.0-${LOOK?'0.3':'0.6'}*texture2D(uOcc,oc).r;}
  vec2 gu=abs(vWN.y)>0.5?vWPos.xz/11.3:vec2((vWPos.x+vWPos.z)/9.7,vWPos.y/7.1);
- diffuseColor.rgb*=ao*mix(0.6,1.12,texture2D(uGrime,gu).r);}`);
+ float gr=texture2D(uGrime,gu).r;
+ diffuseColor.rgb*=ao*mix(0.6,1.12,gr);
+ ${opt.damp?`float g2=texture2D(uGrime,gu*3.1+0.37).r;
+ hmDamp=abs(vWN.y)>0.5?smoothstep(0.42,0.62,g2*0.6+(1.0-gr)*0.5):smoothstep(0.35,0.0,vLY-0.55-gr*1.3-g2*0.35);
+ diffuseColor.rgb*=mix(vec3(1.0),vec3(0.46,0.5,0.47),hmDamp);`:''}}`);
+    if(opt.damp)fs=fs.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,max(abs(vWN.y)>0.5?0.26:0.5,roughnessFactor*0.6),hmDamp);');
+    if(opt.ro)fs=fs.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*'+opt.ro[0].toFixed(3)+'+'+opt.ro[1].toFixed(3)+',0.08,1.0);');
+    if(pom){
+      /* relief: slide along the view ray until it dips under the scan's height */
+      fs=fs.replace('#include <map_fragment>',`vec2 hUv=vMapUv;
+{ vec3 wn=normalize(vWN),vd=cameraPosition-vWPos;float dist=length(vd);vd/=dist;
+  if(dist<9.0){vec3 T,B;if(abs(wn.y)>0.5){T=vec3(1.0,0.0,0.0);B=vec3(0.0,0.0,-1.0);}
+   else{B=vec3(0.0,1.0,0.0);T=abs(wn.x)>0.5?vec3(0.0,0.0,wn.x>0.0?-1.0:1.0):vec3(wn.z>0.0?1.0:-1.0,0.0,0.0);}
+   float vn=max(dot(vd,wn),0.12);vec2 st=vec2(dot(vd,T)/uWS.x,dot(vd,B)/uWS.y)/vn*${(opt.depth||0).toFixed(3)}*smoothstep(9.0,5.0,dist);
+   vec2 gx=dFdx(vMapUv),gy=dFdy(vMapUv);float lay=1.0/${pom}.0,d=0.0;float h=1.0-textureGrad(roughnessMap,hUv,gx,gy).b,ph=h;
+   for(int i=0;i<${pom};i++){if(d>=h)break;d+=lay;ph=h;hUv-=st*lay;h=1.0-textureGrad(roughnessMap,hUv,gx,gy).b;}
+   float a=h-d,b=ph-d+lay;hUv+=st*lay*clamp(a/(a-b-1e-5),0.0,1.0);}}
+#include <map_fragment>`);
+      const chunk=(n,rep)=>{fs=fs.replace('#include <'+n+'>',THREE.ShaderChunk[n].replace(new RegExp(rep,'g'),'hUv'));};
+      chunk('map_fragment','vMapUv');chunk('roughnessmap_fragment','vRoughnessMapUv');chunk('normal_fragment_maps','vNormalMapUv');chunk('aomap_fragment','vAoMapUv');}
+    sh.fragmentShader=fs;
   };
-  mat.customProgramCacheKey=()=>'wm'+su+'_'+sv+'_'+(atlas?1:0)+'_'+(ao||0);
+  const key='wm'+su+'_'+sv+'_'+(atlas?1:0)+'_'+(ao||0)+JSON.stringify(opt)+pom+(LOOK&&LOOK.moon?'m':'');
+  mat.customProgramCacheKey=()=>key;
   return mat;}
 
 /* ---------- build the texture sets ---------- */
 const TX={};
+/* photographed surfaces (assets/s, CC0 scans from Poly Haven): colour, normal, and one map holding occlusion,
+   roughness and height. If a file does not come, the painted surface it replaced is made instead. */
+const texBusy={n:0};
+function loadTex(t,url,max){texBusy.n++;return new Promise((ok,no)=>{const im=new Image();im.decoding='async';
+  im.onload=()=>{texBusy.n--;let src=im;if(max&&Math.max(im.width,im.height)>max){const k=max/Math.max(im.width,im.height),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);src=c;}
+    t.dispose();t.source=new THREE.Source(src);t.needsUpdate=true;ok(t);};
+  im.onerror=()=>{texBusy.n--;no(new Error('missing '+url));};im.src=url;});}
+const TEXMAX=settings.quality==='low'?512:(isTouch?1024:0);
+function scan(name,ph,fallback){
+  if(!LOOK)return fallback();
+  const mk=(css,srgb)=>canvasToTex(solidCv(4,4,css),srgb),set={map:mk(ph,true),normalMap:mk('#8080ff',false),roughnessMap:mk('#ffd880',false),scan:true,ready:false,onReady:[]};
+  set.aoMap=set.roughnessMap;
+  Promise.all([loadTex(set.map,'assets/s/'+name+'_c.webp',TEXMAX),loadTex(set.normalMap,'assets/s/'+name+'_n.webp',TEXMAX),loadTex(set.roughnessMap,'assets/s/'+name+'_a.webp',TEXMAX)])
+    .catch(e=>{console.warn('surface',name,'painted instead:',e.message);const f=fallback();f.onReady.push(()=>{['map','normalMap','roughnessMap'].forEach(k=>{set[k].dispose();set[k].source=new THREE.Source(f[k].image);set[k].needsUpdate=true;});});if(!TXQ.running)runBakeQueue();});
+  return set;}
 {const t0=performance.now();
  const S=n=>Math.round(n*TQ);
  /* the order is the order they are painted in: the cellar the title looks at comes first */
- TX.flags=genFlags(S(1024),21);
- TX.stoneWall=genStoneWall(S(512),S(1280),31);
- TX.attFloor=genPlanks(S(512),8,[0.34,0.27,0.19],13,{ro:0.8,dust:1.8,nails:1,ns:4,ph:'#3a3024'});
+ TX.flags=scan('flags','#3a3a3a',()=>genFlags(S(1024),21));
+ TX.stoneWall=scan('stone','#3a3a36',()=>genStoneWall(S(512),S(1280),31));
+ TX.attFloor=scan('attic','#3a3024',()=>genPlanks(S(512),8,[0.34,0.27,0.19],13,{ro:0.8,dust:1.8,nails:1,ns:4,ph:'#3a3024'}));
  TX.crate=genCrate(S(256),71);
  TX.skin=genSkin(S(512));
- TX.floorWood=genPlanks(S(1024),32,[0.35,0.22,0.13],11,{ro:0.46,dust:1});
- TX.floorWood2=genPlanks(S(1024),28,[0.27,0.17,0.11],12,{ro:0.4,dust:0.8,ph:'#2a1c12'});
- TX.wallG=genPanelWall(S(512),S(1280),41,{wood:[0.25,0.14,0.08],paper:PAPER_DAMASK,ph:'#2c2e25'});
- TX.wallU=genPanelWall(S(512),S(1280),42,{wood:[0.3,0.19,0.11],paint:[0.17,0.21,0.18],paper:PAPER_STRIPE,ph:'#40302c'});
- TX.attWall=genBoards(S(512),S(1280),51,8,[0.33,0.25,0.17],1);
- TX.plaster=genPlaster(S(512),61);
- TX.furn=genWoodSmall(S(256),[0.2,0.11,0.06],1);
+ TX.floorWood=scan('parquet','#34241a',()=>genPlanks(S(1024),32,[0.35,0.22,0.13],11,{ro:0.46,dust:1}));
+ TX.floorWood2=scan('planks','#2a1c12',()=>genPlanks(S(1024),28,[0.27,0.17,0.11],12,{ro:0.4,dust:0.8,ph:'#2a1c12'}));
+ TX.wallG=scan('wall1','#2c2e25',()=>genPanelWall(S(512),S(1280),41,{wood:[0.25,0.14,0.08],paper:PAPER_DAMASK,ph:'#2c2e25'}));
+ TX.wallU=scan('wall2','#40302c',()=>genPanelWall(S(512),S(1280),42,{wood:[0.3,0.19,0.11],paint:[0.17,0.21,0.18],paper:PAPER_STRIPE,ph:'#40302c'}));
+ TX.attWall=scan('boards','#3a3024',()=>genBoards(S(512),S(1280),51,8,[0.33,0.25,0.17],1));
+ TX.plaster=scan('plaster','#6f6a60',()=>genPlaster(S(512),61));
+ TX.furn=scan('veneer','#2a180e',()=>genWoodSmall(S(256),[0.2,0.11,0.06],1));
  TX.furnLight=genWoodSmall(S(256),[0.34,0.22,0.13],2);
  TX.door=genDoor(S(256),S(512));
- TX.rugA=genRug(S(512),S(320),81,[[0.34,0.07,0.07],[0.12,0.1,0.2],[0.55,0.43,0.25],[0.1,0.05,0.04]]);
- TX.rugB=genRug(S(384),S(384),82,[[0.12,0.16,0.2],[0.36,0.1,0.08],[0.5,0.4,0.28],[0.06,0.06,0.08]]);
+ TX.rugA=scan('rug1','#3a1512',()=>genRug(S(512),S(320),81,[[0.34,0.07,0.07],[0.12,0.1,0.2],[0.55,0.43,0.25],[0.1,0.05,0.04]]));
+ TX.rugB=scan('rug2','#1b2636',()=>genRug(S(384),S(384),82,[[0.12,0.16,0.2],[0.36,0.1,0.08],[0.5,0.4,0.28],[0.06,0.06,0.08]]));
  console.log('Hollowmere: texture sets queued in '+Math.round(performance.now()-t0)+' ms');}
 
 /* ---------- materials ---------- */
 const std=o=>new THREE.MeshStandardMaterial(o);
-const setOf=(s,extra)=>Object.assign({map:s.map,normalMap:s.normalMap,roughnessMap:s.roughnessMap,roughness:1,metalness:0},extra||{});
+const setOf=(s,extra)=>Object.assign({map:s.map,normalMap:s.normalMap,roughnessMap:s.roughnessMap,roughness:1,metalness:0},s.scan?{aoMap:s.aoMap}:{},extra||{},s.scan?{normalScale:new THREE.Vector2(1,1)}:{});
 const wallMats=[
-  worldMap(std(setOf(TX.stoneWall,{normalScale:new THREE.Vector2(2.0,2.0)})),CS,CS,true,1),
-  worldMap(std(setOf(TX.wallG,{normalScale:new THREE.Vector2(1.2,1.2)})),CS,CS,true,1),
-  worldMap(std(setOf(TX.wallU,{normalScale:new THREE.Vector2(1.2,1.2)})),CS,CS,true,1),
-  worldMap(std(setOf(TX.attWall,{normalScale:new THREE.Vector2(1.3,1.3)})),CS,CS,true,1)];
+  LOOK?worldMap(std(setOf(TX.stoneWall)),2.75,2.75,false,1,{depth:0.075,damp:1}):worldMap(std(setOf(TX.stoneWall,{normalScale:new THREE.Vector2(2.0,2.0)})),CS,CS,true,1),
+  worldMap(std(setOf(TX.wallG,{normalScale:new THREE.Vector2(1.2,1.2)})),LOOK?2*CS:CS,CS,true,1),
+  worldMap(std(setOf(TX.wallU,{normalScale:new THREE.Vector2(1.2,1.2)})),LOOK?2*CS:CS,CS,true,1),
+  LOOK?worldMap(std(setOf(TX.attWall,{color:0xc8b8a4})),2,2,false,1):worldMap(std(setOf(TX.attWall,{normalScale:new THREE.Vector2(1.3,1.3)})),CS,CS,true,1)];
 const floorMats=[
-  worldMap(std(setOf(TX.flags,{normalScale:new THREE.Vector2(1.5,1.5)})),4.4,4.4,false,2),
-  worldMap(std(setOf(TX.floorWood)),4.4,4.4,false,2),
-  worldMap(std(setOf(TX.floorWood2)),4.4,4.4,false,2),
-  worldMap(std(setOf(TX.attFloor,{normalScale:new THREE.Vector2(1.3,1.3)})),2.2,2.2,false,2)];
+  worldMap(std(setOf(TX.flags,{normalScale:new THREE.Vector2(1.5,1.5)})),LOOK?2.5:4.4,LOOK?2.5:4.4,false,2,LOOK?{depth:0.05,damp:1}:null),
+  worldMap(std(setOf(TX.floorWood)),LOOK?3.4:4.4,LOOK?3.4:4.4,false,2,LOOK?{ro:[0.62,0.05]}:null),
+  worldMap(std(setOf(TX.floorWood2)),LOOK?2.4:4.4,LOOK?2.4:4.4,false,2,LOOK?{ro:[0.72,0.02]}:null),
+  worldMap(std(setOf(TX.attFloor,{normalScale:new THREE.Vector2(1.3,1.3)})),LOOK?3:2.2,LOOK?3:2.2,false,2)];
 const ceilMats=[
   worldMap(std(setOf(TX.attFloor,{color:0x6a5e52})),2.2,2.2,false,0),   /* cellar: the underside of the boards above */
   worldMap(std(setOf(TX.plaster)),4.4,4.4,false,0),
   worldMap(std(setOf(TX.plaster,{color:0xd8d0c4})),4.4,4.4,false,0),
   worldMap(std(setOf(TX.attWall,{color:0x7a6a5a})),2.2,2.2,false,0)];
-const edgeMat=worldMap(std(setOf(TX.furn)),1.1,1.1,false,0);
+const edgeMat=worldMap(std(setOf(TX.furn)),LOOK?0.8:1.1,LOOK?0.8:1.1,false,0);
 const stairMat=worldMap(std(setOf(TX.floorWood2,{color:0xb09a88})),2.2,2.2,false,0);
 const floorMat=floorMats[1];
 const darkWood=std(setOf(TX.furn));
@@ -2658,12 +2706,12 @@ const lightWood=std(setOf(TX.furnLight));
 const crateMat=std(setOf(TX.crate,{normalScale:new THREE.Vector2(1.2,1.2)}));
 const cloth=std({color:0x8c877c,roughness:1});
 const sheetMat=std({color:0xb8b2a4,roughness:0.95,side:THREE.DoubleSide});
-const velvet=std({color:0x3a0c10,roughness:0.9,side:THREE.DoubleSide});
+const velvet=std({color:LOOK?0x2c0a0c:0x3a0c10,roughness:LOOK?0.78:0.9,side:THREE.DoubleSide});
 const ironMat=std({color:0x1c1b1a,roughness:0.55,metalness:0.7});
 const brassMat=std({color:0x7a5a2a,roughness:0.35,metalness:1});
 const waxMat=std({color:0xe6dcc4,roughness:0.55,emissive:0x5a3010,emissiveIntensity:0.25});
-const rugMat=std(setOf(TX.rugA));
-const rugMat2=std(setOf(TX.rugB));
+const rugMat=std(setOf(TX.rugA,LOOK?{alphaTest:0.5}:{}));
+const rugMat2=std(setOf(TX.rugB,LOOK?{alphaTest:0.5}:{}));
 const skinMat=std(setOf(TX.skin,{normalScale:new THREE.Vector2(1.6,1.6),roughness:1}));
 const windowMats=[];
 
@@ -2769,7 +2817,7 @@ for(let f=1;f<NF;f++)for(let z=0;z<D;z++)for(let x=0;x<W;x++){
   [[1,0],[-1,0],[0,1],[0,-1]].forEach(d=>{const nx=x+d[0],nz=z+d[1];if(!isOpen(f,nx,nz))return;
     if(isSolid(f,nx,nz))return;
     winSpots.push({f,x,z,d,key:nk(f,x,z),attic:f===NF-1});});}
-{const glass=std({color:0x111418,roughness:0.22,metalness:0,emissive:0xffffff,emissiveMap:texNight,emissiveIntensity:0.32,map:texNight});
+{const glass=std({color:0x07090c,roughness:LOOK?0.42:0.22,metalness:0,emissive:0xffffff,emissiveMap:texNight,emissiveIntensity:0.32,map:texNight});
  windowMats.push(glass);
  const gl=[],fr=[],sill=[];
  winSpots.forEach(w=>{const ww=w.attic?0.8:1.15,wh=w.attic?0.8:2.1,cy=w.f*FH+(w.attic?1.7:2.35);
@@ -2795,10 +2843,12 @@ const moonPatchMat=new THREE.MeshBasicMaterial({map:texMoonPatch,color:0x33405a,
 windowMats.push({isPatch:true,m:moonPatchMat});
 {const pl=[];winSpots.forEach(w=>{if(w.attic)return;const cx=(w.x+.5+w.d[0]*1.05)*CS,cz=(w.z+.5+w.d[1]*1.05)*CS;
    pl.push([cx,w.f*FH+0.012,cz,1.3,2.0,1,-Math.PI/2,0,w.d[0]!==0?Math.PI/2:0]);});
- const pm=instList(new THREE.PlaneGeometry(1,1),moonPatchMat,pl);pm.renderOrder=2;}
+ const pm=instList(new THREE.PlaneGeometry(1,1),moonPatchMat,pl);pm.renderOrder=2;if(LOOK&&LOOK.moon)pm.visible=false;}
 /* ragged curtains on some windows */
-{const cg=new THREE.PlaneGeometry(0.55,2.5,8,12),p=cg.attributes.position;
- for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i);p.setZ(i,Math.sin(x*22)*0.04+Math.sin(y*3+x*9)*0.02);}
+{const cg=LOOK?new THREE.PlaneGeometry(0.62,2.75,40,22):new THREE.PlaneGeometry(0.55,2.5,8,12),p=cg.attributes.position;
+ for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i);if(!LOOK)p.setZ(i,Math.sin(x*22)*0.04+Math.sin(y*3+x*9)*0.02);
+   else{/* gathered tight at the rail, hanging in deep folds, tattered at the hem */const d=(1.375-y)/2.75,am=0.018+0.05*Math.min(1,d*2.2),ph=x*46+Math.sin(d*3.1+x*4)*0.8;
+     p.setXYZ(i,x*(0.72+0.34*d)+Math.sin(d*7+x*11)*0.012*d,y+(d>0.97?Math.sin(x*61)*0.05+Math.sin(x*23)*0.06:0),Math.sin(ph)*am+Math.sin(ph*0.47+1.3)*am*0.6);}}
  cg.computeVertexNormals();const cl=[];
  winSpots.forEach((w,i)=>{if(w.attic||i%3)return;const cy=w.f*FH+2.5,along=w.d[0]!==0?[0,1]:[1,0];
    const fx=(w.x+.5)*CS+w.d[0]*(CS/2+0.14),fz=(w.z+.5)*CS+w.d[1]*(CS/2+0.14),ry=w.d[0]!==0?(w.d[0]>0?Math.PI/2:-Math.PI/2):(w.d[1]>0?0:Math.PI);
@@ -2813,9 +2863,26 @@ sealDoorCell();
 function box(w,h,d,mat,x,y,z,ry=0,par){const m=new THREE.Mesh(boxGeo,mat);m.scale.set(w,h,d);
   m.position.set(x,y,z);m.rotation.y=ry;m.castShadow=true;m.receiveShadow=true;m.userData.bake=!par||!!par.userData.bake;(par||scene).add(m);return m;}
 function mesh(geo,mat,x,y,z,par){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;m.userData.bake=!par||!!par.userData.bake;(par||scene).add(m);return m;}
-const glowSprite=(col,scale)=>{const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:texGlow,color:col,transparent:true,
-  blending:THREE.AdditiveBlending,depthWrite:false}));sp.scale.setScalar(scale);return sp;};
+/* with the real camera the bloom does the glowing: the sprites only add a soft breath of light */
+const texSoft=LOOK?canvasToTex(cv(128,128,(g)=>{const r=g.createRadialGradient(64,64,0,64,64,63);for(let i=0;i<=16;i++){const x=i/16;r.addColorStop(x,'rgba(255,255,255,'+(Math.exp(-x*5.2)*(1-x)).toFixed(4)+')');}
+  g.fillStyle=r;g.fillRect(0,0,128,128);}),true):texGlow;
+const glowSprite=(col,scale)=>{const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:texSoft,color:col,transparent:true,
+  blending:THREE.AdditiveBlending,depthWrite:false}));if(LOOK)sp.material.color.multiplyScalar(0.55);sp.scale.setScalar(scale);return sp;};
 
+/* ---------- real furniture: stands where the code says, arrives after the title (props.js) ---------- */
+let PROPS=null;
+if(LOOK){try{PROPS=(await import('./props.js')).default(THREE,{renderer,max:settings.quality==='low'?256:(isTouch?512:0),aniso:Math.min(4,maxAniso)});}catch(e){console.warn('props.js unavailable',e);}}
+/* put a piece down, or draw the plain one when there is no props.js */
+function prop(par,name,x,y,z,ry,s,fb,o){if(!PROPS){if(fb)fb();return null;}return PROPS.put(par||scene,name,x,y,z,ry,s,Object.assign({fb},o||{}));}
+/* where the flames sit on the candlesticks and the chandelier (metres, from the model's own foot) */
+const FLAMES={candle1:[[0,0.355,0]],candle3:[[0,0.387,0],[-0.106,0.371,0],[0.106,0.37,0]],
+  candle5:[[0,0.812,0],[-0.089,0.742,0.148],[0.086,0.738,-0.151],[-0.087,0.732,-0.15],[0.087,0.732,0.15],[-0.172,0.731,0],[0.171,0.731,0]],
+  Chandelier_03:[[-0.114,-0.578,-0.201],[0.108,-0.578,0.21],[0.233,-0.578,0.014],[-0.234,-0.578,0],[-0.114,-0.578,0.207],[0.12,-0.578,-0.199],
+    [0.072,-0.654,0.348],[0.242,-0.654,0.258],[-0.246,-0.654,0.255],[-0.077,-0.654,0.346],[0.255,-0.654,-0.243],[0.334,-0.654,0.116],[0.344,-0.654,-0.077],[-0.249,-0.654,-0.247],[-0.339,-0.654,-0.101],[-0.34,-0.654,0.092],[0.09,-0.654,-0.338],[-0.082,-0.654,-0.342]]};
+function flames(name,x,y,z,ry,s,par,lit){const c=Math.cos(ry||0),n=Math.sin(ry||0);FLAMES[name].forEach((p,i)=>{if(lit&&!lit(i))return;const mk=new THREE.Object3D();
+  mk.position.set(x+(p[0]*c+p[2]*n)*s,y+p[1]*s+0.012,z+(-p[0]*n+p[2]*c)*s);(par||scene).add(mk);CANDLE_PTS.push({mk,s:name==='Chandelier_03'?0.75:1});});}
+/* a candlestick with its flames */
+function candlestick(name,x,y,z,ry,s,par,fb){if(PROPS)flames(name,x,y,z,ry,s,par);return prop(par,name,x,y,z,ry,s,fb);}
 /* ---------- light spots: a small pool of real lights follows you between them ---------- */
 const LSPOTS=[];   /* {x,y,z,f,col,base,fl(icker),on} */
 function lightSpot(x,y,z,f,col,base,fl){const s={x,y,z,f,col:new THREE.Color(col),base,fl:fl||0.3,on:true};LSPOTS.push(s);return s;}
@@ -2834,24 +2901,41 @@ const HEART=C(11,8);
    emissive:0xff1a0a,emissiveMap:sigTex,emissiveIntensity:0.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
  sig.rotation.x=-Math.PI/2;sig.position.set(HEART[0],0.012,HEART[1]);sig.receiveShadow=true;scene.add(sig);window.__sigil=sig;
  for(let i=0;i<9;i++){const a=i/9*Math.PI*2+0.2,r=2.05+Math.random()*0.15;candle(HEART[0]+Math.cos(a)*r,0,HEART[1]+Math.sin(a)*r);}
- lightSpot(HEART[0],0.6,HEART[1],0,0xff9a50,5,0.25);
+ lightSpot(HEART[0],0.6,HEART[1],0,(LOOK?0xffb877:0xff9a50),5,0.25);
  const ch=new THREE.Group();ch.position.set(HEART[0],3.2,HEART[1]);ch.userData.bake=true;
  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.7,0.035,8,28),ironMat);ring.rotation.x=Math.PI/2;ring.userData.bake=true;ch.add(ring);
  for(let i=0;i<3;i++){const a=i/3*Math.PI*2,chain=new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,2.4,4),ironMat);
    chain.position.set(Math.cos(a)*0.35,1.2,Math.sin(a)*0.35);chain.rotation.set(Math.sin(a)*0.28,0,-Math.cos(a)*0.28);chain.userData.bake=true;ch.add(chain);}
  for(let i=0;i<6;i++){const an=i/6*Math.PI*2;candle(Math.cos(an)*0.7,0.02,Math.sin(an)*0.7,ch,0.12);}
- scene.add(ch);lightSpot(HEART[0],3.35,HEART[1],0,0xffb060,3.5,0.3);
+ scene.add(ch);lightSpot(HEART[0],3.35,HEART[1],0,(LOOK?0xffc084:0xffb060),3.5,0.3);
  /* cellar crates — the first two are hiding places */
  const crate=(x,z,s=1,ry=0,f=0)=>box(0.9*s,0.9*s,0.9*s,crateMat,C(x,z)[0],f*FH+0.45*s,C(x,z)[1],ry);
- crate(5,5,1,.4);crate(17,5,.8,.9);crate(5,12,.9,.2);crate(17,12,1.1,.6);crate(11,3,.8,.7);crate(4,14,.9,.3);crate(18,14,.8,.1);
+ if(!PROPS){crate(5,5,1,.4);crate(17,5,.8,.9);crate(5,12,.9,.2);crate(17,12,1.1,.6);crate(11,3,.8,.7);crate(4,14,.9,.3);crate(18,14,.8,.1);
  crate(17.35,12.3,0.6,1.2);box(0.6,0.6,0.6,crateMat,C(17,12)[0],1.25,C(17,12)[1],0.3);
- candle(C(5,5)[0]+0.1,0.9,C(5,5)[1]);candle(C(17,12)[0],1.55,C(17,12)[1]);
- lightSpot(C(17,12)[0],1.8,C(17,12)[1],0,0xffa050,2.2,0.35);
+ candle(C(5,5)[0]+0.1,0.9,C(5,5)[1]);candle(C(17,12)[0],1.55,C(17,12)[1]);}
+ else{const at=(n,x,z,dx,y,dz,ry,s,o)=>prop(null,n,C(x,z)[0]+dx,y,C(x,z)[1]+dz,ry,s,()=>{if(y<0.1)crate(x,z,0.9,ry);},o);
+  /* the two big chests are the ones you can hide in */
+  at('treasure_chest',17,12,0,0,0,.6,[1.45,1.5,1.45]);at('treasure_chest',5,12,0,0,0,.2,[1.45,1.5,1.45]);
+  at('wine_barrel_01',17,12,1.0,0,0.55,1.1,1.05);at('wooden_crate_01',17,12,-0.95,0,0.65,1.2,1.25);
+  at('wooden_crate_02',5,5,0,0,0,.4,1.25);at('wooden_crate_01',5,5,0.02,0.575,0.05,1.75,1.15);at('wine_barrel_01',5,5,0.75,0,-0.6,2.1,1.0);
+  at('wooden_crate_01',17,5,0,0,0,.9,1.5);at('wooden_crate_01',17,5,0.05,0.52,-0.03,1.15,1.25);at('jug_01',17,5,0.1,0.96,0,2.0,1.2);
+  at('wooden_crate_02',11,3,0,0,0,.7,1.3);at('wooden_crate_02',4,14,0,0,0,.3,1.35);at('wooden_crate_01',4,14,-0.05,0.62,0,.5,1.3);
+  at('vintage_suitcase',18,14,0,0,0,.4,1.0);at('wine_barrel_01',18,14,-0.7,0,0.5,.1,0.95);
+  candlestick('candle3',C(5,5)[0],0.98,C(5,5)[1]+0.05,0.7,1);candlestick('candle5',C(17,12)[0],0.90,C(17,12)[1],0.4,0.8);}
+ lightSpot(C(5,5)[0],1.5,C(5,5)[1],0,(LOOK?0xffb877:0xffa050),1.6,0.35);
+ lightSpot(C(17,12)[0],1.8,C(17,12)[1],0,(LOOK?0xffb877:0xffa050),2.2,0.35);
  /* barrels */
  const bg=new THREE.CylinderGeometry(0.34,0.3,0.9,16);
- [[3,3],[19,3],[19.3,3.6],[3.4,13.2]].forEach(([x,z])=>{mesh(bg,darkWood,C(x,z)[0],0.45,C(x,z)[1]);});}
+ [[3,3],[19,3],[19.3,3.6],[3.4,13.2]].forEach(([x,z])=>{prop(null,'wine_barrel_01',C(x,z)[0],0,C(x,z)[1],x*2.3,1.08,()=>mesh(bg,darkWood,C(x,z)[0],0.45,C(x,z)[1]));});}
 /* ground floor: dining table under a dust sheet, sideboard, bookcases, the hearth, rugs */
 {const y=FH;let[a,b]=C(4,2);
+ if(PROPS){for(const q of[-1,1])prop(null,'gothic_coffee_table',a+q*0.735,y,b,0,[1.02,1.42,0.98],()=>{box(1.47,0.08,1.4,darkWood,a+q*0.735,y+0.78,b);});
+  candlestick('candle5',a-0.1,y+0.785,b,0.5,0.95);candlestick('candle3',a-1.15,y+0.785,b+0.15,0.1,1);candlestick('candle3',a+1.15,y+0.785,b-0.12,0.3,1);
+  prop(null,'antique_ceramic_vase_01',a+0.62,y+0.785,b+0.25,0,0.75);
+  prop(null,'WoodenChair_01',a-1.85,y,b,Math.PI/2,0.95);prop(null,'WoodenChair_01',a+1.9,y,b+0.1,-Math.PI/2-0.25,0.95);
+  for(const q of[-1,1]){prop(null,'WoodenChair_01',a+q*0.7,y,b-1.05,q*0.08,0.82);prop(null,'WoodenChair_01',a+q*0.72,y,b+1.1,Math.PI+q*0.12,0.82);}
+  lightSpot(a,y+1.75,b,1,(LOOK?0xffb877:0xffa050),3.4,0.3);}
+ else{
  box(3.4,0.08,1.4,darkWood,a,y+0.78,b);
  for(const sx of[-1.55,1.55])for(const sz of[-0.6,0.6])box(0.08,0.76,0.08,darkWood,a+sx,y+0.38,b+sz);
  {const sg=new THREE.PlaneGeometry(4.1,2.2,48,26),p=sg.attributes.position;
@@ -2859,12 +2943,20 @@ const HEART=C(11,8);
     let yy=0.84-o*1.9+(o>0?Math.sin(x*9+z*7)*0.025*o*4:Math.sin(x*3)*0.004);yy=Math.max(0.05,yy);
     const sc=o>0?Math.min(1,0.18/(o+0.18)):1;p.setXYZ(i,a+x*(o>0?1:1)*(1-(1-sc)*0.02),y+yy,b+z);}
   sg.computeVertexNormals();const sm=new THREE.Mesh(sg,sheetMat);sm.castShadow=true;sm.receiveShadow=true;scene.add(sm);}
- candle(a-1.1,y+0.86,b+0.2);candle(a+1.2,y+0.86,b-0.1);lightSpot(a,y+1.1,b,1,0xffa050,2.2,0.3);
- let[ka,kb]=C(11,1.4);box(4.6,0.95,0.7,darkWood,ka,y+0.475,kb);box(4.7,0.05,0.76,darkWood,ka,y+0.97,kb);
+ candle(a-1.1,y+0.86,b+0.2);candle(a+1.2,y+0.86,b-0.1);lightSpot(a,y+1.1,b,1,(LOOK?0xffb877:0xffa050),2.2,0.3);
+ }
+ let[ka,kb]=C(11,1.4);if(PROPS){prop(null,'vintage_cabinet_01',ka,y,kb-0.12,0,[1.05,1.05,1],()=>box(2.1,2.2,0.6,darkWood,ka,y+1.1,kb));
+  for(const q of[-1,1]){prop(null,'GothicCommode_01',ka+q*1.75,y,kb-0.08,0,1.02,()=>box(1.2,1.2,0.6,darkWood,ka+q*1.75,y+0.6,kb));candlestick('candle3',ka+q*1.95,y+1.235,kb-0.05,q*0.3,1);}
+  prop(null,'marble_bust_01',ka-1.5,y+1.235,kb-0.1,0.25,1.05);prop(null,'horse_statue_01',ka+1.5,y+1.235,kb-0.08,-0.4,1.9);prop(null,'jug_01',ka-0.55,y+0.985,kb+0.08,0.6,1);
+  lightSpot(ka-1.9,y+1.95,kb+0.35,1,(LOOK?0xffb877:0xffa050),1.3,0.35);lightSpot(ka+1.9,y+1.95,kb+0.35,1,(LOOK?0xffb877:0xffa050),1.3,0.35);}
+ else{box(4.6,0.95,0.7,darkWood,ka,y+0.475,kb);box(4.7,0.05,0.76,darkWood,ka,y+0.97,kb);
  for(let i=0;i<4;i++){box(1.0,0.06,0.02,brassMat,ka-1.65+i*1.1,y+0.75,kb+0.36);}
  candle(ka-1.8,y+1.0,kb);candle(ka+1.6,y+1.0,kb,null,0.28);
+ }
  /* bookcases */
- {const bl=[],bc=[];
+ if(PROPS){for(let i=0;i<3;i++){const[sx,sz]=C(16+i,2.6);prop(null,'wooden_bookshelf_worn',sx,y,sz,0,[1.12,1.12,0.92],()=>box(1.5,2.3,0.45,darkWood,sx,y+1.15,sz));
+    const R=mulberry32(i*10+3);[0.11,0.39,0.67,0.96,1.28,1.66].forEach((h,k)=>{if(R()<0.14)return;for(const q of[-1,1]){if(R()<0.2)continue;const w=0.95+R()*0.25;prop(null,'books',sx+q*0.355-0.27*w*0.95,y+h*1.12+0.005,sz+0.04,(R()-.5)*0.03,[w,(k===2||k===0?0.92:1)*0.98,1.05],null,{cast:false});}});}}
+ else {const bl=[],bc=[];
   for(let i=0;i<3;i++){let[sx,sz]=C(16+i,2.6);box(1.5,2.3,0.45,darkWood,sx,y+1.15,sz);
    for(let s=0;s<5;s++){box(1.4,0.03,0.4,darkWood,sx,y+0.11+s*0.44,sz+0.02);let bx=-0.68;const R=mulberry32(i*10+s);
      while(bx<0.62){const bw=0.035+R()*0.05,bh=0.22+R()*0.14;bc.push(new THREE.Color().setHSL(0.02+R()*0.1,0.3+R()*0.3,0.08+R()*0.12));
@@ -2873,25 +2965,44 @@ const HEART=C(11,8);
  /* hearth on the west wall of the hall */
  let[fx,fz]=[9*CS+0.15,8.5*CS];
  const stone=std(setOf(TX.stoneWall,{normalScale:new THREE.Vector2(1.4,1.4)}));
- box(0.5,1.6,2.3,stone,fx,y+0.8,fz);box(0.7,0.12,2.6,darkWood,fx+0.1,y+1.66,fz);
+ if(!PROPS){ box(0.5,1.6,2.3,stone,fx,y+0.8,fz);box(0.7,0.12,2.6,darkWood,fx+0.1,y+1.66,fz);
  box(0.52,0.9,1.3,std({color:0x050404,roughness:1}),fx+0.02,y+0.45,fz);
+}
+ else{const st2=worldMap(std(setOf(TX.stoneWall,{color:0xb8aca0})),1.7,1.7,false,0,{ro:[0.8,0.1]}),soot=std({color:0x080706,roughness:1});
+  /* a carved chimneypiece: piers, a lintel, a stepped shelf, a tall breast above and a deep black firebox */
+  for(const q of[-1,1]){box(0.62,1.42,0.42,st2,fx+0.05,y+0.71,fz+q*0.95);box(0.74,0.16,0.54,st2,fx+0.05,y+0.08,fz+q*0.95);box(0.72,0.1,0.52,st2,fx+0.05,y+1.2,fz+q*0.95);
+    prop(null,'lion_head',fx+0.2,y+1.0,fz+q*0.95,Math.PI/2,0.62);}
+  box(0.62,0.34,2.32,st2,fx+0.05,y+1.45,fz);box(0.78,0.07,2.5,st2,fx+0.09,y+1.655,fz);box(0.88,0.09,2.66,edgeMat,fx+0.12,y+1.735,fz);
+  box(0.34,3.4,1.9,st2,fx-0.05,y+3.48,fz);box(0.44,0.14,2.0,st2,fx-0.03,y+1.9,fz);
+  box(0.06,1.2,1.5,soot,fx-0.2,y+0.64,fz);box(0.5,0.05,1.5,soot,fx,y+1.27,fz);for(const q of[-1,1])box(0.5,1.2,0.03,soot,fx,y+0.64,fz+q*0.735);
+  box(1.0,0.06,2.5,st2,fx+0.5,y+0.03,fz);
+  /* fire dogs and logs */
+  const log=new THREE.CylinderGeometry(0.06,0.07,0.95,10),bark=std(setOf(TX.attFloor,{color:0x4a3c30}));
+  [[0.16,-0.12,0.05,0],[0.32,-0.12,-0.03,0.05],[0.24,0.0,0.04,-0.09]].forEach(([dx,dy,dz,r])=>{const m=mesh(log,bark,fx+dx,y+0.29+dy,fz+dz);m.rotation.set(Math.PI/2,0,r);});
+  for(const q of[-1,1]){box(0.5,0.03,0.03,ironMat,fx+0.22,y+0.13,fz+q*0.38);box(0.035,0.42,0.035,ironMat,fx+0.46,y+0.25,fz+q*0.38);mesh(new THREE.SphereGeometry(0.035,10,8),ironMat,fx+0.46,y+0.48,fz+q*0.38);}
+  prop(null,'mantel_clock_01',fx+0.12,y+1.78,fz,Math.PI/2,1.5);candlestick('candle3',fx+0.14,y+1.78,fz+0.92,Math.PI/2,1);candlestick('candle3',fx+0.14,y+1.78,fz-0.92,Math.PI/2,1);
+  prop(null,'antique_ceramic_vase_01',fx+0.12,y+1.78,fz-0.55,0,0.7);prop(null,'fancy_picture_frame_02',fx+0.13,y+3.0,fz,Math.PI/2,2.0,null,{paint:0});
+  lightSpot(fx+0.55,y+2.35,fz,1,(LOOK?0xffb877:0xffa050),1.7,0.3);
+  prop(null,'ArmChair_01',fx+1.35,y,fz-1.75,0.95,1.02);prop(null,'ArmChair_01',fx+1.45,y,fz+1.8,2.25,1.02);}
  const emb=new THREE.Mesh(new THREE.PlaneGeometry(1.0,0.35),std({color:0x000000,emissive:0xff4a10,emissiveIntensity:1.4}));
  emb.rotation.x=-Math.PI/2;emb.position.set(fx+0.3,y+0.05,fz);scene.add(emb);
- for(let i=0;i<5;i++){const mk=new THREE.Object3D();mk.position.set(fx+0.32,y+0.22+(i%2)*0.05,fz-0.4+i*0.2);scene.add(mk);CANDLE_PTS.push({mk,s:3.2});}
+ for(let i=0;i<5;i++){const mk=new THREE.Object3D();mk.position.set(fx+(PROPS?0.24:0.32),y+(PROPS?0.36:0.22)+(i%2)*0.06,fz-(PROPS?0.3:0.4)+i*(PROPS?0.15:0.2));scene.add(mk);CANDLE_PTS.push({mk,s:3.2});}
  const fl=new THREE.PointLight(0xff7a2a,0,6,2);fl.position.set(fx+0.6,y+0.7,fz);window.__fire=fl; /* driven through the pool */
- window.__fireSpot=lightSpot(fx+0.7,y+0.8,fz,1,0xff6a20,9,0.45);
+ window.__fireSpot=lightSpot(fx+0.7,y+0.8,fz,1,LOOK?0xff9a55:0xff6a20,LOOK?11:9,0.45);
  let[ra,rb]=C(11,8);const rug=new THREE.Mesh(new THREE.PlaneGeometry(6.4,4.2),rugMat);
  rug.rotation.x=-Math.PI/2;rug.position.set(ra,y+0.008,rb);rug.receiveShadow=true;scene.add(rug);
- let[ea,eb]=C(11,14);const rug2=new THREE.Mesh(new THREE.PlaneGeometry(3.6,3.6),rugMat2);
+ let[ea,eb]=C(11,14);const rug2=new THREE.Mesh(new THREE.PlaneGeometry(LOOK?4.3:3.6,3.6),rugMat2);
  rug2.rotation.x=-Math.PI/2;rug2.position.set(ea,y+0.008,eb);rug2.receiveShadow=true;scene.add(rug2);
- const ch2=new THREE.Group();ch2.position.set(ra,y+3.6,rb);ch2.userData.bake=true;
+ if(PROPS){prop(null,'Chandelier_03',ra,y+5.2,rb,0.2,2.3);flames('Chandelier_03',ra,y+5.2,rb,0.2,2.3);lightSpot(ra,y+3.75,rb,1,(LOOK?0xffc084:0xffb060),7,0.22);}
+ else{const ch2=new THREE.Group();ch2.position.set(ra,y+3.6,rb);ch2.userData.bake=true;
  const ring2=new THREE.Mesh(new THREE.TorusGeometry(0.8,0.03,8,28),brassMat);ring2.rotation.x=Math.PI/2;ring2.userData.bake=true;ch2.add(ring2);
  const chain=new THREE.Mesh(new THREE.CylinderGeometry(0.01,0.01,1.9,4),ironMat);chain.position.y=0.95;chain.userData.bake=true;ch2.add(chain);
  for(let i=0;i<6;i++){const an=i/6*Math.PI*2;candle(Math.cos(an)*0.8,0.02,Math.sin(an)*0.8,ch2,0.1);}
- scene.add(ch2);lightSpot(ra,y+3.7,rb,1,0xffb060,3,0.3);}
+ scene.add(ch2);lightSpot(ra,y+3.7,rb,1,(LOOK?0xffc084:0xffb060),3,0.3);}}
 /* upper floor: four-poster beds, a wardrobe, a mirror — and the same again on every extra floor */
 function furnishUpper(f){const y=f*FH;
- const bed=(x,z,ry=0)=>{let[a,b]=C(x,z);const g=new THREE.Group();g.position.set(a,y,b);g.rotation.y=ry;g.userData.bake=true;scene.add(g);
+ const bed=(x,z,ry=0)=>{const[a,b]=C(x,z);prop(null,'GothicBed_01',a,y,b,ry,[1.18,1.12,1.12],()=>bed0(x,z,ry));};
+ const bed0=(x,z,ry=0)=>{let[a,b]=C(x,z);const g=new THREE.Group();g.position.set(a,y,b);g.rotation.y=ry;g.userData.bake=true;scene.add(g);
    box(1.6,0.3,2.1,darkWood,0,0.3,0,0,g);box(1.5,0.22,2.0,std({color:0x8f8778,roughness:1}),0,0.55,0.02,0,g);
    const sg=new THREE.PlaneGeometry(1.75,2.05,12,12),p=sg.attributes.position;
    for(let i=0;i<p.count;i++){const X=p.getX(i),Y=p.getY(i),o=Math.max(0,Math.abs(X)-0.72);p.setZ(i,-o*0.9+Math.sin(X*8+Y*5)*0.01);}
@@ -2901,21 +3012,28 @@ function furnishUpper(f){const y=f*FH;
    const cn=new THREE.Mesh(new THREE.PlaneGeometry(0.9,2.2),velvet);cn.position.set(-0.8,1.3,0.2);cn.rotation.y=Math.PI/2;g.add(cn);};
  bed(3,3);bed(18,3);bed(3,14,Math.PI);bed(18,14,Math.PI);
  let[wa,wb]=C(5,1);const wd=new THREE.Group();wd.position.set(wa,y,wb);wd.userData.bake=true;scene.add(wd);
- box(1.4,2.4,0.6,darkWood,0,1.2,0,0,wd);box(1.5,0.1,0.66,darkWood,0,2.45,0,0,wd);
- for(const s of[-1,1]){box(0.64,2.0,0.03,lightWood,s*0.34,1.2,0.31,0,wd);box(0.03,0.14,0.04,brassMat,s*0.05,1.2,0.34,0,wd);}
- if(f%2===0){let[ma,mb]=C(2,8);
- box(0.1,1.9,1.0,darkWood,ma-1.02,y+1.35,mb);
+ if(PROPS)prop(null,'GothicCabinet_01',wa,y,wb-0.05,0,[1,1.04,0.85],()=>box(1.5,2.4,0.7,darkWood,wa,y+1.2,wb));
+ else{box(1.4,2.4,0.6,darkWood,0,1.2,0,0,wd);box(1.5,0.1,0.66,darkWood,0,2.45,0,0,wd);
+ for(const s of[-1,1]){box(0.64,2.0,0.03,lightWood,s*0.34,1.2,0.31,0,wd);box(0.03,0.14,0.04,brassMat,s*0.05,1.2,0.34,0,wd);}}
+ if(f%2===0){let[ma,mb]=C(2,8);if(PROPS)prop(null,'ornate_mirror_01',ma-1.07,y+1.42,mb,Math.PI/2,[2.1,2.3,2.1]);
+ else{ box(0.1,1.9,1.0,darkWood,ma-1.02,y+1.35,mb);
  const mir=new THREE.Mesh(new THREE.PlaneGeometry(0.8,1.7),std({color:0x0a0c10,roughness:0.06,metalness:1}));
- mir.position.set(ma-0.96,y+1.35,mb);mir.rotation.y=Math.PI/2;scene.add(mir);}
+ mir.position.set(ma-0.96,y+1.35,mb);mir.rotation.y=Math.PI/2;scene.add(mir);}}
  let[ra,rb]=C(11,8);const rug=new THREE.Mesh(new THREE.PlaneGeometry(7,5),rugMat2);
  rug.rotation.x=-Math.PI/2;rug.position.set(ra,y+0.008,rb);rug.receiveShadow=true;scene.add(rug);
- candle(wa+0.5,y+2.5,wb);lightSpot(C(18,14)[0],y+1.2,C(18,14)[1],f,0xffa050,1.6,0.3);
- candle(C(18,14)[0]+0.9,y+0.7,C(18,14)[1]-1.2);}
+ if(PROPS){candlestick('candle3',wa+0.45,y+2.46,wb,0.2,1);const[na,nb]=C(18,14);prop(null,'side_table_tall_01',na+1.25,y,nb-0.9,0.3,1);candlestick('candle1',na+1.25,y+0.765,nb-0.9,0,1);
+  const[ca,cb]=C(3,3);prop(null,'side_table_tall_01',ca+1.3,y,cb-1.0,0,1);candlestick('candle1',ca+1.3,y+0.765,cb-1.0,0,1);lightSpot(ca+1.2,y+1.35,cb-0.8,f,(LOOK?0xffb877:0xffa050),1.4,0.3);prop(null,'Rockingchair_01',ca+1.55,y-0.1,cb+0.9,2.4,1.05);
+  const[da,db]=C(18,3);prop(null,'treasure_chest',da,y,db+1.65,0,[1.1,1,0.95]);const[ea,eb]=C(3,14);prop(null,'wheelchair_01',ea+1.6,y,eb-0.3,-0.7,1);}
+ else candle(wa+0.5,y+2.5,wb);lightSpot(C(18,14)[0],y+1.2,C(18,14)[1],f,(LOOK?0xffb877:0xffa050),1.6,0.3);
+ if(!PROPS)candle(C(18,14)[0]+0.9,y+0.7,C(18,14)[1]-1.2);}
 furnishUpper(2);for(let f=3;f<NF-1;f++)furnishUpper(f);
 /* the attic: crates, beams, sheeted shapes, a chalk circle */
 {const y=(NF-1)*FH;
  const crate=(x,z,s=1,ry=0)=>box(0.9*s,0.9*s,0.9*s,crateMat,C(x,z)[0],0.45*s+y,C(x,z)[1],ry);
- crate(5,7,1,.4);crate(15,7,.8,.9);crate(6,12,.9,.2);crate(15,12,1.1,.6);crate(3,10,.8,.7);crate(17,3,.9,.3);
+ if(!PROPS){crate(5,7,1,.4);crate(15,7,.8,.9);crate(6,12,.9,.2);crate(15,12,1.1,.6);crate(3,10,.8,.7);crate(17,3,.9,.3);}
+ else{const at=(n,x,z,dx,h,dz,ry,s)=>prop(null,n,C(x,z)[0]+dx,y+h,C(x,z)[1]+dz,ry,s,()=>{if(h<0.1)crate(x,z,0.9,ry);});
+  at('treasure_chest',5,7,0,0,0,.4,[1.45,1.5,1.45]);at('treasure_chest',15,12,0,0,0,.6,[1.45,1.5,1.45]);at('wooden_crate_02',15,7,0,0,0,.9,1.3);at('vintage_suitcase',15,7,0.1,0.6,0,1.0,0.9);
+  at('wooden_crate_01',3,10,0,0,0,.7,1.6);at('wooden_crate_02',17,3,0,0,0,.3,1.3);at('spinning_wheel_01',6,12,0,0,0,.6,1.25);at('Rockingchair_01',17,3,1.3,-0.1,0.5,-0.9,1.05);at('wheelchair_01',9,3,2.0,0,1.0,2.6,1);at('gothic_statue',19,11,-0.2,0,1.9,2.9,1);}
  const beamMat=std(setOf(TX.attFloor,{color:0x6a5a4a}));
  [3,8,13].forEach(z=>{box(W*CS-2*CS,0.3,0.3,beamMat,W*CS/2,NF*FH-0.4,(z+.5)*CS);});
  [4,10,16].forEach(x=>{box(0.28,0.28,D*CS-2*CS,beamMat,(x+.5)*CS,NF*FH-0.75,D*CS/2);});
@@ -2928,7 +3046,7 @@ furnishUpper(2);for(let f=3;f<NF-1;f++)furnishUpper(f);
    emissive:0x6a50c0,emissiveMap:chalkTex,emissiveIntensity:0.05,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
  cir.rotation.x=-Math.PI/2;cir.position.set(a,0.012+y,b);cir.receiveShadow=true;scene.add(cir);window.__sigil2=cir;
  for(let i=0;i<5;i++){const an=i/5*Math.PI*2;candle(a+Math.cos(an)*1.55,y,b+Math.sin(an)*1.55);}
- lightSpot(a,y+0.6,b,NF-1,0xffa050,2.4,0.3);}
+ lightSpot(a,y+0.6,b,NF-1,(LOOK?0xffb877:0xffa050),2.4,0.3);}
 
 function byMaterial(list){const g=new Map();list.forEach(o=>{const k=o.material.uuid+(o.castShadow?'1':'0');
   if(!g.has(k))g.set(k,{mat:o.material,cast:o.castShadow,items:[]});g.get(k).items.push(o);});return g;}
@@ -2979,25 +3097,33 @@ let decorFaceOK=null,decorPlace=null;
  for(let f=1;f<NF-1;f++){const faces=wallFaces(f).filter(faceOK);
    for(let n=0;n<7&&faces.length;n++){const w=faces.splice((R()*faces.length)|0,1)[0];if(!faceOK(w))continue;
      const v=(R()*3)|0,big=R()<0.4;
-     place(w,g=>{const s=big?1.3:0.9;box(0.78*s,0.98*s,0.05,frameMat,0,2.0,0.03,0,g);
+     place(w,g=>{if(PROPS){const s=big?1.75:1.25;R();R();if(v===2)prop(g,'fancy_picture_frame_01',0,2.05,0.01,0,s*1.15);else prop(g,'fancy_picture_frame_02',0,2.1,0.005,0,s,null,{paint:(v+n)%3});return;}
+       const s=big?1.3:0.9;box(0.78*s,0.98*s,0.05,frameMat,0,2.0,0.03,0,g);
        const cvn=new THREE.Mesh(new THREE.PlaneGeometry(0.64*s,0.82*s),std({map:texPaint[v],roughness:0.55}));
        cvn.position.set(0,2.0,0.058);cvn.rotation.z=(R()-.5)*0.03;cvn.receiveShadow=true;g.add(cvn);g.rotation.z=(R()-.5)*0.04;});}
    for(let n=0;n<5&&faces.length;n++){const w=faces.splice((R()*faces.length)|0,1)[0];if(!faceOK(w))continue;
      const kind=(R()*3)|0;
      place(w,g=>{
+       if(PROPS){const q=R();
+         if(kind===0){if(q<0.4)prop(g,'WoodenChair_01',0,0,0.42,0,0.95);else if(q<0.7)prop(g,'GothicCommode_01',0,0,0.33,0,1);else{prop(g,'side_table_tall_01',0,0,0.28,0,1.1);prop(g,'marble_bust_01',0,0.838,0.28,(q-.85)*2,1);}
+           if(q>=0.4&&q<0.7){prop(g,'horse_statue_01',0.3,1.212,0.3,0.4,1.6);prop(g,'antique_ceramic_vase_01',-0.35,1.212,0.3,0,0.8);}}
+         else if(kind===1){prop(g,'side_table_tall_01',0,0,0.28,0,1.05);candlestick('candle3',0,0.8,0.28,0.2,1,g);
+           lightSpot(g.position.x+Math.sin(g.rotation.y)*0.38,g.position.y+1.35,g.position.z+Math.cos(g.rotation.y)*0.38,f,(LOOK?0xffb877:0xffa050),1.5,0.35);}
+         else if(q<0.55)prop(g,'ArmChair_01',0,0,0.5,(q-.27)*0.6,1);else prop(g,'sofa_02',0,0,0.5,0,1);return;}
        if(kind===0){/* a chair with its back to the wall */
          box(0.46,0.05,0.44,darkWood,0,0.46,0.34,0,g);box(0.46,0.62,0.05,darkWood,0,0.8,0.14,0,g);
          for(const sx of[-0.2,0.2])for(const sz of[0.15,0.52])box(0.04,0.46,0.04,darkWood,sx,0.23,sz,0,g);
          if(R()<0.5)g.children.forEach(c=>{c.rotation.z+=0.02;});}
        else if(kind===1){/* side table with a candle */
          box(0.6,0.04,0.42,darkWood,0,0.74,0.3,0,g);for(const sx of[-0.26,0.26])for(const sz of[0.12,0.48])box(0.035,0.72,0.035,darkWood,sx,0.36,sz,0,g);
-         candle(0.1,0.76,0.32,g);lightSpot(g.position.x+Math.sin(g.rotation.y)*0.32,g.position.y+1.0,g.position.z+Math.cos(g.rotation.y)*0.32,f,0xffa050,1.4,0.35);}
+         candle(0.1,0.76,0.32,g);lightSpot(g.position.x+Math.sin(g.rotation.y)*0.32,g.position.y+1.0,g.position.z+Math.cos(g.rotation.y)*0.32,f,(LOOK?0xffb877:0xffa050),1.4,0.35);}
        else{/* a sheeted armchair */
          const gg=new THREE.SphereGeometry(0.5,18,12),p=gg.attributes.position;
          for(let i=0;i<p.count;i++){let X=p.getX(i),Y=p.getY(i),Z=p.getZ(i);if(Y<0)Y*=0.05;if(Z<-0.1)Y*=1.5;Y+=Math.sin(X*12+Z*10)*0.02;p.setXYZ(i,X*0.9,Y*1.1,Z*0.8);}
          gg.computeVertexNormals();mesh(gg,sheetMat,0,0,0.5,g);}});}}
  /* the long-case clock in the entrance hall */
  {const g=new THREE.Group();const[cx,cz]=C(9.7,14.3);g.position.set(cx,FH,cz);g.rotation.y=Math.PI/2;scene.add(g);
+  if(PROPS){prop(scene,'vintage_grandfather_clock_01',cx,FH,cz,Math.PI/2,1.05);g.visible=false;}
   box(0.5,2.1,0.34,darkWood,0,1.05,0,0,g);box(0.56,0.12,0.4,darkWood,0,2.16,0,0,g);
   const face=new THREE.Mesh(new THREE.CircleGeometry(0.17,24),std({color:0xc8bca0,roughness:0.6}));face.position.set(0,1.78,0.175);g.add(face);
   const hand=new THREE.Mesh(boxGeo,ironMat);hand.scale.set(0.012,0.13,0.005);hand.position.set(0,1.82,0.18);g.add(hand);
@@ -3020,7 +3146,7 @@ let decorFaceOK=null,decorPlace=null;
  const wl=[];doorways.forEach((d,i)=>{if(i%2)return;const cx=(d.x+.5)*CS,cz=(d.z+.5)*CS,y=d.f*FH+LINTEL-0.02;
    if(d.ax==='x')wl.push([d.x*CS+JAMB+0.25,y-0.25,cz+CS/2-0.05,0.55,0.55,1,0,0,Math.PI]);
    else wl.push([cx+CS/2-0.05,y-0.25,d.z*CS+JAMB+0.25,0.55,0.55,1,0,Math.PI/2,Math.PI]);});
- [[4,2,0],[17,3,0],[2,8,1],[18,14,1],[5,7,3],[15,12,3],[3,10,2],[18,3,2]].forEach(([x,z,f])=>{const[wx,wz]=C(x,z);
+ [[4,2,0],[17,3,0],[2,8,1],[18,14,1],[5,7,3],[15,12,3],[3,10,2],[18,3,2]].forEach(([x,z,f])=>{const[wx,wz]=C(x,z);if(LOOK){R();R();R();R();return;}
    wl.push([wx,f*FH+2.3,wz,1.1+R()*0.5,1.1+R()*0.5,1,(R()-.5)*0.4,R()*6,0]);});
  instList(new THREE.PlaneGeometry(1,1),webMat,wl);}
 
@@ -3034,7 +3160,10 @@ const DOOR={leaves:[],open:0,seal:null,chains:null};
  shadowOn(instList(boxGeo,darkWood,frame));
  const doorMat=std(setOf(TX.door,{normalScale:new THREE.Vector2(1.3,1.3)}));
  for(const s of[-1,1]){const hinge=new THREE.Group();hinge.position.set(dx+s*0.94,y,dz+0.12);scene.add(hinge);
-   const leaf=box(0.93,3.1,0.08,doorMat,-s*0.465,1.55,0,0,hinge);
+   let leaf=null;if(PROPS){const pl=()=>box(0.93,3.1,0.08,doorMat,-s*0.465,1.55,0,0,hinge);
+     /* the model's left half hangs on the west hinge; it faces north, into the hall */
+     prop(hinge,s<0?'doorR':'doorL',-s*0.94,0.03,0.02,Math.PI,[0.94,1.045,0.8],pl);}
+   else leaf=box(0.93,3.1,0.08,doorMat,-s*0.465,1.55,0,0,hinge);
    box(0.05,0.05,0.07,brassMat,-s*0.84,1.45,-0.07,0,hinge);
    const knob=new THREE.Mesh(new THREE.SphereGeometry(0.035,12,8),brassMat);knob.position.set(-s*0.82,1.45,-0.11);hinge.add(knob);
    DOOR.leaves.push({hinge,s});}
@@ -3133,7 +3262,9 @@ const DRESS={shafts:null,shaftMat:null,mist:[],fx:[],n:{doors:0,runners:0,sconce
   const jarGeo=new THREE.CylinderGeometry(1,1,1,10),jarMats=[std({color:0x2a3a22,roughness:0.15,metalness:0.1}),std({color:0x3a2412,roughness:0.2}),std({color:0x1c2228,roughness:0.12,metalness:0.2})];
   const faces=wallFaces(0).filter(w=>notDoorSide(w)&&decorFaceOK(w));let made=0;
   while(faces.length&&made<5){const w=faces.splice((R()*faces.length)|0,1)[0];if(!decorFaceOK(w))continue;made++;
-    decorPlace(w,g=>{for(const sx of[-0.62,0.62])box(0.06,2.0,0.36,darkWood,sx,1.0,0.2,0,g);
+    decorPlace(w,g=>{if(PROPS){prop(g,'wooden_bookshelf_worn',0,0,0.28,0,1);[0.11,0.39,0.67,0.96,1.28].forEach((h,k)=>{const q=R();if(q<0.55)prop(g,'bottles',-0.5+R()*0.3,h,0.28,(R()-.5)*0.2,[1,k<3?0.72:0.85,1],null,{tint:q<0.3?0x3d4a36:0x5a4a34,cast:false});else if(q<0.75)prop(g,'jug_01',(R()-.5)*0.7,h,0.28,R()*6,1);});
+        if(R()<0.5)candle(0.42,0.67,0.3,g,0.08);return;}
+      for(const sx of[-0.62,0.62])box(0.06,2.0,0.36,darkWood,sx,1.0,0.2,0,g);
       for(let s=0;s<4;s++){const sy=0.25+s*0.55;box(1.3,0.04,0.36,darkWood,0,sy,0.2,0,g);
         let bx=-0.55;while(bx<0.5){const r=0.04+R()*0.05,hh=0.1+R()*0.18;if(R()<0.8){const m=mesh(jarGeo,jarMats[(R()*3)|0],bx+r,sy+0.02+hh/2,0.18+(R()-.5)*0.1,g);m.scale.set(r,hh,r);}bx+=r*2+0.03;}}
       if(R()<0.5)candle(0.3,0.82,0.22,g,0.08);});}
@@ -3143,11 +3274,11 @@ const DRESS={shafts:null,shaftMat:null,mist:[],fx:[],n:{doors:0,runners:0,sconce
      decorPlace(w,g=>{const n=ri(3,7);for(let i=0;i<n;i++)candle((R()-.5)*0.9,0,0.12+R()*0.35,g,0.06+R()*0.26);
        const pool=mesh(new THREE.CircleGeometry(0.45,16),waxMat,0,0.003,0.3,g);pool.rotation.x=-Math.PI/2;pool.scale.set(1,0.6+R()*0.4,1);
        const wx=g.position.x+Math.sin(g.rotation.y)*0.4,wz=g.position.z+Math.cos(g.rotation.y)*0.4;
-       lightSpot(wx,0.45,wz,0,0xff9a48,1.8,0.4);});}}
+       lightSpot(wx,0.45,wz,0,(LOOK?0xffb877:0xff9a48),1.8,0.4);});}}
   /* puddles: black water that throws your light back */
   const pudTex=canvasToTex(cv(128,128,(g,w,h)=>{const Q=mulberry32(919);g.filter='blur(4px)';g.fillStyle='#fff';
     for(let i=0;i<7;i++){g.beginPath();g.ellipse(64+(Q()-.5)*44,64+(Q()-.5)*44,10+Q()*24,8+Q()*16,Q()*3,0,7);g.fill();}}),false);
-  const pudMat=std({color:0x16181b,roughness:0.04,metalness:0.1,opacity:0.7,alphaMap:pudTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+  const pudMat=std({color:LOOK?0x060708:0x16181b,roughness:LOOK?0.07:0.04,metalness:LOOK?0:0.1,opacity:LOOK?0.7:0.7,alphaMap:pudTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
   const pl=[];openCells[0].forEach(([x,z])=>{if(R()>0.14)return;const cx=(x+R())*CS,cz=(z+R())*CS;
     if(Math.hypot(cx-HEART[0],cz-HEART[1])<2.6)return;const s=0.9+R()*1.6;pl.push([cx,0.004,cz,s,s*(0.6+R()*0.6),1,-Math.PI/2,0,R()*6]);});
   instList(new THREE.PlaneGeometry(1,1),pudMat,pl).receiveShadow=true;}
@@ -3172,7 +3303,7 @@ const DRESS={shafts:null,shaftMat:null,mist:[],fx:[],n:{doors:0,runners:0,sconce
        mesh(cupGeo,brassMat,ox,2.0,0.22,g);
        if(lit){candle(ox,2.025,0.22,g,0.1+R()*0.08);
          const wx=g.position.x+Math.sin(g.rotation.y)*0.3+Math.cos(g.rotation.y)*ox,wz=g.position.z+Math.cos(g.rotation.y)*0.3-Math.sin(g.rotation.y)*ox;
-         lightSpot(wx,g.position.y+2.25,wz,f,0xffa050,1.5,0.35);}
+         lightSpot(wx,g.position.y+2.25,wz,f,(LOOK?0xffb877:0xffa050),1.5,0.35);}
        else box(0.035,0.04,0.035,waxMat,ox,2.04,0.22,0,g);});}}
 
  /* ---- doors left ajar in the doorways ---- */
@@ -3282,7 +3413,18 @@ console.log('Hollowmere: dressed the house',JSON.stringify(DRESS.n));
 DRESS.tick=function(dt,t,lf,dk){
   if(DRESS.shaftMat)DRESS.shaftMat.color.setRGB(0.05,0.062,0.095).multiplyScalar((0.35+lf*6)*dk);
   DRESS.mist.forEach((o,i)=>{o.t.offset.x=(t*o.sp)%1;o.t.offset.y=(t*o.sp*0.6+i*0.37)%1;});};
-DRESS.quality=function(){const on=settings.quality!=='low';DRESS.fx.forEach(o=>{o.visible=on;});};
+DRESS.quality=function(){const on=settings.quality!=='low'&&!DRESS.air;DRESS.fx.forEach(o=>{o.visible=on;});};   /* the camera pass draws real mist and moonbeams */
+/* ---------- hand the house to look.js: which cells are wall, where the windows are, where the flames stand ---------- */
+if(LOOK){const cell=new Uint8Array(W*D*NF),plan=new Uint8Array(W*D*NF*4);
+  for(let f=0;f<NF;f++)for(let z=0;z<D;z++)for(let x=0;x<W;x++){const i=(f*D+z)*W+x,wall=maps[f][z][x]==='#'&&!holeSet.has(f+','+x+','+z);
+    cell[i]=(wall?1:0)|(DOORSET.has(nk(f,x,z))?2:0)|(holeSet.has((f+1)+','+x+','+z)?4:0);plan[i*4]=wall?255:0;plan[i*4+3]=255;}
+  const wins=winSpots.map(w=>{const i=((w.f*D+w.z)*W+w.x)*4;plan[i+1]=255;if(w.attic)plan[i+2]=255;
+    return{x:(w.x+.5)*CS+w.d[0]*(CS/2+0.02),y:w.f*FH+(w.attic?1.7:2.35),z:(w.z+.5)*CS+w.d[1]*(CS/2+0.02),nx:w.d[0],nz:w.d[1],a:w.attic?0.5:1.9};});
+  const lights=LSPOTS.filter(s=>s.on&&s.base>0).map(s=>{s.vol=true;return{x:s.x,y:s.y,z:s.z,r:Math.min(14,6+Math.sqrt(s.base)*2.6),col:[s.col.r*s.base,s.col.g*s.base,s.col.b*s.base]};});
+  LOOK.bake({W,D,NF,CS,FH,cell,plan,lights,windows:wins,
+    albedo:[[[.17,.17,.16],[.14,.14,.14],[.16,.12,.08]],[[.22,.22,.17],[.15,.09,.06],[.42,.39,.34]],[[.26,.17,.14],[.14,.10,.07],[.42,.39,.34]],[[.20,.16,.12],[.18,.15,.12],[.18,.14,.10]]]});
+  LOOK.tick=(t,dk,lf)=>{const u=LOOK.U;u.uTm.value=t%1000;u.uCand.value=dk;u.uWin.value.set(0.30,0.40,0.66).multiplyScalar((0.55+lf*16)*dk);
+    u.uMoonC.value.set(0.40,0.52,0.82).multiplyScalar((1.5+lf*22)*dk);u.uAmb.value.set(0.010,0.013,0.019).multiplyScalar(dk);};}
 /* ---------- flames and their haloes: two point clouds, dimmed where the thing stands ---------- */
 const texFlameSq=canvasToTex(cv(64,64,(g)=>{const r=g.createRadialGradient(32,44,1,32,40,22);
   r.addColorStop(0,'rgba(255,250,230,1)');r.addColorStop(0.3,'rgba(255,205,120,.9)');r.addColorStop(0.65,'rgba(255,120,40,.35)');r.addColorStop(1,'rgba(255,80,20,0)');
@@ -3297,12 +3439,13 @@ const CANDLE_U={uT:{value:0},uScale:{value:600},uDark:{value:1},uMon:{value:new 
      float d=length(position.xz-uMon.xz);float near=uMonOn*step(abs(position.y-uMon.y-1.2),3.0)*(1.0-smoothstep(1.4,2.8,d));
      vA=fl*uDark*(1.0-near*0.85);gl_PointSize=clamp(uScale*${k}*sz*fl/-mv.z,1.0,512.0);}`;
  const fs=(glow)=>`uniform sampler2D map;varying float vA;void main(){vec2 pc=vec2(gl_PointCoord.x,1.0-gl_PointCoord.y);
-   vec4 c=texture2D(map,pc);gl_FragColor=vec4(c.rgb*${glow?'vec3(1.0,0.5,0.2)*0.32':'vec3(1.0,0.85,0.62)*0.9'}*c.a*vA,1.0);}`;
+   vec4 c=texture2D(map,pc);gl_FragColor=vec4(c.rgb*${glow?'vec3(1.0,0.5,0.2)*'+(LOOK?'0.045':'0.32'):'vec3(1.0,0.80,0.52)*'+(LOOK?'5.5':'0.9')}*c.a*vA,1.0);}`;
  const fm=new THREE.ShaderMaterial({uniforms:CANDLE_U,vertexShader:vs('0.11'),fragmentShader:fs(false),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
  const gm=new THREE.ShaderMaterial({uniforms:Object.assign({},CANDLE_U,{map:{value:texGlow}}),vertexShader:vs('0.34'),fragmentShader:fs(true),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
  const fp=new THREE.Points(g,fm),gp=new THREE.Points(g,gm);fp.frustumCulled=gp.frustumCulled=false;gp.renderOrder=3;fp.renderOrder=4;scene.add(gp);scene.add(fp);}
 console.log('Hollowmere: merged '+bakeStatic()+' static meshes');
 setTimeout(runBakeQueue,60);
+if(PROPS)setTimeout(()=>PROPS.load().catch(e=>console.warn('furniture',e)).then(()=>setTimeout(warmShaders,400)),120);
 /* ---------- dust in the air, lit only where your beam passes ---------- */
 const FLASH={light:null,dir:new THREE.Vector3(0,0,1),pos:new THREE.Vector3(),on:1,level:1,flick:1};
 {const n=isTouch?1400:2600,pos=new Float32Array(n*3),ph=new Float32Array(n);
@@ -3342,7 +3485,7 @@ const FLASH={light:null,dir:new THREE.Vector3(0,0,1),pos:new THREE.Vector3(),on:
  const cone=new THREE.Mesh(cg,cm);cone.frustumCulled=false;scene.add(cone);FLASH.cone=cone;}
 
 /* ---------- the light pool ---------- */
-const POOL=[];for(let i=0;i<(settings.quality==='low'?2:4);i++){const l=new THREE.PointLight(0xffa050,0,8,2);scene.add(l);POOL.push({l,spot:null,k:0});}
+const POOL=[];for(let i=0;i<(settings.quality==='low'?2:4);i++){const l=new THREE.PointLight((LOOK?0xffb877:0xffa050),0,8,2);scene.add(l);POOL.push({l,spot:null,k:0});}
 function updateLightPool(dt,t,cx,cy,cz,cf,dk){
   const sc=s=>{if(!s.on||s.base<=0)return -1;const d2=(s.x-cx)**2+(s.y-cy)**2+(s.z-cz)**2;return s.base/(d2+4)*(s.f===cf?1:0.05);};
   const ranked=LSPOTS.filter(s=>s.on&&s.base>0).map(s=>[sc(s),s]).sort((a,b)=>b[0]-a[0]).slice(0,POOL.length).map(e=>e[1]);
@@ -3354,7 +3497,7 @@ function updateLightPool(dt,t,cx,cy,cz,cf,dk){
     else p.k=Math.min(1,p.k+dt*3);
     const s=p.spot;if(!s){p.l.intensity=0;return;}
     const fl=1-s.fl*0.5+s.fl*(0.5*Math.sin(t*9.1+s.x)*0.5+Math.random()*0.5);
-    p.l.intensity=s.base*fl*p.k*dk;p.l.distance=Math.max(5,Math.sqrt(s.base)*3.2);});}
+    p.l.intensity=s.base*fl*p.k*dk*(s.vol&&LOOK&&LOOK.U.uGIs.value.w?0.45:1);p.l.distance=Math.max(5,Math.sqrt(s.base)*3.2);});}
 
 /* ---------- post: tone map, bloom, grain, vignette, a little lens fringe ---------- */
 const POST={ok:false,rt:null,bA:null,bB:null,scene:new THREE.Scene(),cam:new THREE.OrthographicCamera(-1,1,1,-1,0,1),
@@ -3363,48 +3506,12 @@ const POST={ok:false,rt:null,bA:null,bB:null,scene:new THREE.Scene(),cam:new THR
  tri.setAttribute('uv',new THREE.BufferAttribute(new Float32Array([0,0,2,0,0,2]),2));
  POST.quad=new THREE.Mesh(tri,null);POST.quad.frustumCulled=false;POST.scene.add(POST.quad);
  const vs=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}`;
- POST.bright=new THREE.ShaderMaterial({toneMapped:false,uniforms:{t:{value:null},px:{value:new THREE.Vector2()}},vertexShader:vs,depthTest:false,depthWrite:false,
-   fragmentShader:`uniform sampler2D t;uniform vec2 px;varying vec2 vUv;void main(){
-     vec3 c=(texture2D(t,vUv+px*vec2(-1.,-1.)).rgb+texture2D(t,vUv+px*vec2(1.,-1.)).rgb+texture2D(t,vUv+px*vec2(-1.,1.)).rgb+texture2D(t,vUv+px*vec2(1.,1.)).rgb)*0.25;
-     float l=dot(c,vec3(0.2126,0.7152,0.0722));gl_FragColor=vec4(c*smoothstep(0.9,2.6,l),1.0);}`});
- POST.blur=new THREE.ShaderMaterial({toneMapped:false,uniforms:{t:{value:null},dir:{value:new THREE.Vector2()}},vertexShader:vs,depthTest:false,depthWrite:false,
-   fragmentShader:`uniform sampler2D t;uniform vec2 dir;varying vec2 vUv;void main(){
-     vec3 c=texture2D(t,vUv).rgb*0.227;c+=(texture2D(t,vUv+dir*1.385).rgb+texture2D(t,vUv-dir*1.385).rgb)*0.316;
-     c+=(texture2D(t,vUv+dir*3.23).rgb+texture2D(t,vUv-dir*3.23).rgb)*0.07;gl_FragColor=vec4(c,1.0);}`});
- POST.comp=new THREE.ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,vertexShader:vs,
-   uniforms:{tS:{value:null},tB:{value:null},bloom:{value:0},res:{value:new THREE.Vector2(1,1)},time:{value:0},exposure:{value:1},
-     gamma:{value:1},grain:{value:0.05},vig:{value:0.55},ca:{value:0.0025},desat:{value:0.22},red:{value:0},lift:{value:0.0}},
-   fragmentShader:`uniform sampler2D tS,tB;uniform float bloom,time,exposure,gamma,grain,vig,ca,desat,red,lift;uniform vec2 res;varying vec2 vUv;
-   vec3 hmRRT(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
-   vec3 hmAces(vec3 c){const mat3 I=mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
-     const mat3 O=mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
-     c*=1.0/0.6;c=I*c;c=hmRRT(c);c=O*c;return clamp(c,0.0,1.0);}
-   float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-   void main(){vec2 c=vUv-0.5;float r2=dot(c,c);vec2 o=c*ca*(1.0+r2*4.0);
-     vec3 col=vec3(texture2D(tS,vUv+o).r,texture2D(tS,vUv).g,texture2D(tS,vUv-o).b);
-     col+=texture2D(tB,vUv).rgb*bloom;
-     col=hmAces(col*exposure);
-     float l=dot(col,vec3(0.2126,0.7152,0.0722));
-     col=mix(col,vec3(l),desat);
-     col*=mix(vec3(0.9,1.0,1.08),vec3(1.06,1.0,0.92),smoothstep(0.02,0.5,l));
-     col=mix(col,vec3(l*1.3,l*0.25,l*0.2),red);
-     float v=smoothstep(0.95,0.2,length(c*vec2(res.x/res.y,1.0)*0.9));col*=mix(1.0,v,vig);
-     col=pow(max(col,0.0),vec3(1.0/2.2));
-     col=pow(col,vec3(1.0/gamma))+lift;
-     float n=hash(vUv*res+fract(time*7.13)*vec2(311.7,183.3))-0.5;col+=n*grain*(1.2-l);
-     gl_FragColor=vec4(col,1.0);}`});}
-function sizePost(){if(!POST.ok)return;const v=renderer.getDrawingBufferSize(new THREE.Vector2());
-  POST.rt.setSize(v.x,v.y);const bw=Math.max(8,v.x>>2),bh=Math.max(8,v.y>>2);POST.bA.setSize(bw,bh);POST.bB.setSize(bw,bh);
-  POST.comp.uniforms.res.value.set(v.x,v.y);POST.bright.uniforms.px.value.set(1/v.x,1/v.y);POST.bw=bw;POST.bh=bh;}
-function setupPost(){
-  const q=GQ();POST.ok=false;
-  if(POST.rt){POST.rt.dispose();POST.bA.dispose();POST.bB.dispose();POST.rt=null;}
-  if(!q.post||!renderer.capabilities.isWebGL2)return;
-  try{const o={type:THREE.HalfFloatType,depthBuffer:true};
-    POST.rt=new THREE.WebGLRenderTarget(4,4,Object.assign({samples:q.msaa||0},o));
-    POST.bA=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthBuffer:false});
-    POST.bB=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,depthBuffer:false});
-    POST.ok=true;sizePost();}catch(e){console.warn('Post-processing unavailable',e);POST.ok=false;}}
+}
+const CAM=LOOK?LOOK.camera(renderer):null;
+function sizePost(){if(CAM&&CAM.ok)CAM.size();}
+function setupPost(){const q=GQ();POST.ok=false;GOV.lv=0;GOV.hold=4;GOV.fail=9;if(CAM)CAM.scale=1;
+  if(CAM&&q.post&&renderer.capabilities.isWebGL2){CAM.setup(q.cam);POST.ok=CAM.ok;}else if(CAM)CAM.free();
+  scene.fog.density=POST.ok&&q.cam.air?0:0.052;DRESS.air=POST.ok&&!!q.cam.air;}
 function applyQuality(){
   const q=GQ();
   renderer.setPixelRatio(Math.min(devicePixelRatio,q.pr,isTouch?1.3:2));renderer.setSize(innerWidth,innerHeight);
@@ -3415,23 +3522,30 @@ function applyQuality(){
     scene.traverse(o=>{if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true);}});}
   setupPost();DRESS.quality();
   document.body.classList.toggle('post',POST.ok);}
+/* keeping it smooth: if frames come slowly for a while, the picture is drawn a little smaller and scaled up,
+   then the lighter camera takes over; when there is time to spare it climbs back, once per step */
+const GOV={lv:0,max:5,t:0,n:0,acc:0,good:0,fail:9,hold:4,last:0,on:!/[?&]pin=/.test(location.search)};
+const GOV_SCALE=[1,0.88,0.76,0.66,0.66,0.55];
+function govern(now){
+  const d=now-GOV.last;GOV.last=now;
+  if(!GOV.on||!POST.ok&&settings.quality!=='low'||document.hidden||d<=0||d>400||texBusy.n>0||(PROPS&&!PROPS.done)){GOV.n=GOV.acc=0;return;}
+  if(GOV.hold>0){GOV.hold-=d/1000;return;}
+  GOV.acc+=Math.min(d,120);if(++GOV.n<70)return;const ms=GOV.acc/GOV.n;GOV.n=GOV.acc=0;
+  if(ms>23.5&&GOV.lv<GOV.max){GOV.fail=GOV.lv;GOV.good=0;govSet(GOV.lv+1);}
+  else if(ms<17.6&&GOV.lv>0){if(++GOV.good>(GOV.lv-1>=GOV.fail?40:12)){GOV.good=0;govSet(GOV.lv-1);}}
+  else GOV.good=0;}
+function govSet(l){const was=GOV.lv;GOV.lv=l;GOV.hold=1.5;if(!CAM||!CAM.ok)return;CAM.scale=GOV_SCALE[l];
+  if(settings.quality==='high'&&(was>=4)!==(l>=4)){CAM.setup(l>=4?QUAL.medium.cam:QUAL.high.cam);}else CAM.size();}
+/* build every shader while the title is up, so nothing stutters the first time you meet it */
+let _warm=false;
+function warmShaders(){if(_warm||!POST.ok||!renderer.compileAsync)return;_warm=true;
+  try{renderer.setRenderTarget(CAM.rt);renderer.compileAsync(scene,camera).catch(()=>{});}catch(e){}renderer.setRenderTarget(null);}
+let lastFrameT=0;
 function renderFrame(){
   const u=POST.u;
-  if(!POST.ok){renderer.toneMappingExposure=0.95*Math.pow(settings.gamma||1,1.6);renderer.setRenderTarget(null);renderer.render(scene,camera);return;}
-  renderer.setRenderTarget(POST.rt);renderer.render(scene,camera);
-  const q=GQ();let bloomTex=null;
-  if(q.bloom){POST.quad.material=POST.bright;POST.bright.uniforms.t.value=POST.rt.texture;renderer.setRenderTarget(POST.bA);renderer.render(POST.scene,POST.cam);
-    for(let i=0;i<2;i++){POST.quad.material=POST.blur;POST.blur.uniforms.t.value=POST.bA.texture;POST.blur.uniforms.dir.value.set((i+1)/POST.bw,0);
-      renderer.setRenderTarget(POST.bB);renderer.render(POST.scene,POST.cam);
-      POST.blur.uniforms.t.value=POST.bB.texture;POST.blur.uniforms.dir.value.set(0,(i+1)/POST.bh);
-      renderer.setRenderTarget(POST.bA);renderer.render(POST.scene,POST.cam);}
-    bloomTex=POST.bA.texture;}
-  const cu=POST.comp.uniforms;
-  cu.tS.value=POST.rt.texture;cu.tB.value=bloomTex||POST.rt.texture;cu.bloom.value=bloomTex?0.55:0;
-  cu.time.value=u.time;cu.gamma.value=settings.gamma||1;cu.exposure.value=1.05;
-  cu.grain.value=0.055+u.danger*0.03;cu.vig.value=0.6+u.danger*0.25;cu.ca.value=0.0018+u.danger*0.004+u.caught*0.01;
-  cu.desat.value=0.25+u.hunt*0.2;cu.red.value=u.caught*0.5;cu.lift.value=0.0;
-  POST.quad.material=POST.comp;renderer.setRenderTarget(null);renderer.render(POST.scene,POST.cam);}
+  if(!POST.ok){renderer.toneMappingExposure=(LOOK?2.7:0.95)*Math.pow(settings.gamma||1,1.6);renderer.setRenderTarget(null);renderer.render(scene,camera);return;}
+  const dt=Math.min(0.1,Math.max(0,u.time-lastFrameT));lastFrameT=u.time;
+  CAM.render(scene,camera,{flash:FLASH,dt,time:u.time,gamma:settings.gamma||1,danger:u.danger,hunt:u.hunt,caught:u.caught,dens:LOOK.air.dens,mist:LOOK.air.mist,beam:LOOK.air.beam,expo:LOOK.air.expo});}
 
 
 /* =========================================================
@@ -4201,7 +4315,12 @@ function monShared(){if(MON_X)return MON_X;
    sg.translate(0,-0.36,0);sg.computeVertexNormals();}
   monRim(shroud,0.18);
   return MON_X={limb,body,shroud,blob,shroudGeo:sg};}
-function buildMonster(){
+let HUNTER=null;
+if(LOOK){try{HUNTER=(await import('./hunter.js')).default(THREE,{max:settings.quality==='low'?256:(isTouch?512:0),aniso:Math.min(4,maxAniso),rim:MON_RIM,face:document.getElementById('scareImg')});}catch(e){console.warn('hunter.js unavailable',e);}}
+setTimeout(()=>{if(HUNTER)HUNTER.load().then(()=>console.log('Hollowmere: the hunter is here')).catch(e=>console.warn('hunter drawn plain:',e.message));},60);
+/* the sculpted hunter over the joints below; the plain body shows until it is here */
+function buildMonster(){const m=buildMonsterPlain();return HUNTER?HUNTER.put(m):m;}
+function buildMonsterPlain(){
   const g=new THREE.Group();
   const MX=monShared(),skin=MX.body,limb=MX.limb;
   /* the face is the one from the jumpscare, laid over the front of the skull,
@@ -4457,7 +4576,7 @@ function animateMonster(dt,t){
   else{mon.neckG.rotation.x=lev*0.35+(hunt?0.25:0.1);
     mon.headG.rotation.set(lev*0.65-0.1+mon.twc.x+jit()-(hunt?0.2:0),mon.twc.y+(hunt?Math.sin(t*23)*0.03:0),mon.twc.z+(stun?Math.sin(t*40)*0.05:0));}
   /* the jaw: shut while it walks, hanging when it hunts, unhinged when it feeds */
-  let jw=hunt?0.3+Math.sin(t*13)*0.06:0;
+  let jw=hunt?0.38+Math.sin(t*13)*0.06:(mon.real?0.14:0);
   if(caught)jw=Math.min(1.15,caughtT*1.9)+Math.sin(t*30)*0.03;
   mon.jaw.rotation.x+=(jw-mon.jaw.rotation.x)*Math.min(1,dt*(caught?20:8));
   /* eyeshine: only when your light is on its face */
@@ -5184,7 +5303,7 @@ function syncSetUI(){
   $('setClose').textContent=(state==='play')?'RESUME':'CLOSE';
   $('gamRange').value=settings.gamma;$('gamVal').textContent=Math.round(settings.gamma*100)+'%';
   $('viewBtn').textContent=settings.view==='tp'?'OVER THE SHOULDER \u2014 SEE YOUR GHOST':'FIRST PERSON \u2014 THROUGH YOUR OWN EYES';
-  $('qualBtn').textContent={high:'HIGH \u2014 SHADOWS, BLOOM, FILM GRAIN',medium:'MEDIUM \u2014 LIGHTER SHADOWS, NO BLOOM',low:'LOW \u2014 FOR OLDER DEVICES'}[settings.quality];}
+  $('qualBtn').textContent={high:'HIGH \u2014 SHADOWS, BLOOM, FILM GRAIN',medium:'MEDIUM \u2014 LIGHTER SHADOWS AND MIST',low:'LOW \u2014 FOR OLDER DEVICES'}[settings.quality];}
 volRange.addEventListener('input',()=>{settings.vol=parseFloat(volRange.value);volVal.textContent=Math.round(settings.vol*100)+'%';
   if(master)master.gain.value=settings.vol;saveSettings();});
 volRange.addEventListener('pointerdown',e=>e.stopPropagation());
@@ -5502,7 +5621,7 @@ function pullEmber(scope){
     const d=Math.hypot(e.x-P.x,e.z-P.z)+(e.f!==P.floor?30:0);
     if(d<bs){bs=d;best=e;}});
   if(!best){toast(scope==='floor'?'NO EMBER ON THIS FLOOR':'NO EMBER ANSWERS',2);return false;}
-  for(let i=0;i<20;i++)spawnPart(best.x,best.f*FH+1.2,best.z,0xffb060,
+  for(let i=0;i<20;i++)spawnPart(best.x,best.f*FH+1.2,best.z,(LOOK?0xffc084:0xffb060),
     {x:(P.x-best.x)*0.4,y:0.8,z:(P.z-best.z)*0.4},1.0,.4);
   best.f=P.floor;best.x=P.x;best.z=P.z;
   best.grp.position.set(P.x,P.floor*FH+1.15,P.z);
@@ -6440,7 +6559,7 @@ function claimOne(box,orbEl,label,noFinish){
   const head=box.querySelector('.claimhead b');
   if(head)countUp(head,pendingTotal()+entry.n,pendingTotal());
   for(let k=0;k<10;k++)spawnPart(P.x+(Math.random()-.5)*1.2,P.y+1+Math.random()*1.4,P.z+(Math.random()-.5)*1.2,
-    0xffb060,{x:(Math.random()-.5)*2,y:1+Math.random(),z:(Math.random()-.5)*2},1.0,.35);
+    (LOOK?0xffc084:0xffb060),{x:(Math.random()-.5)*2,y:1+Math.random(),z:(Math.random()-.5)*2},1.0,.35);
   if(!noFinish)setTimeout(function(){finishClaim(box);},450);
 }
 function finishClaim(box){
@@ -6774,7 +6893,7 @@ const ENG={carry:0,lures:0,close:0,hidT:0,ccArmed:false,ccCool:0,fly:null,bounti
 /* a bottle: a lathe of green glass with a faint glint so a beam can find it */
 const trinketGeo=(()=>{const p=[[0,0],[0.045,0],[0.05,0.02],[0.05,0.13],[0.03,0.17],[0.016,0.19],[0.016,0.25],[0.02,0.26],[0,0.26]]
   .map(([r,y])=>new THREE.Vector2(r,y));const g=new THREE.LatheGeometry(p,10);g.computeVertexNormals();return g;})();
-const trinketMat=std({color:0x3a7a55,roughness:0.15,metalness:0.2,emissive:0x2f9a66,emissiveIntensity:1.1});
+const trinketMat=std({color:0x3a7a55,roughness:0.15,metalness:0.2,emissive:0x2f9a66,emissiveIntensity:LOOK?0.18:1.1});
 /* big enough to spot across a room, with a green glow that does not need your torch to find it */
 function makeTrinket(){const grp=new THREE.Group();
   /* the body itself is the trinket skin's (dressTrinket, below) */
@@ -7443,7 +7562,7 @@ function doDeath(){state='dead';deaths++;catcher=null;
   riseTick();
   try{if(document.pointerLockElement)document.exitPointerLock();}catch(e){}
   engEnd(false);endRun(false);redEl.style.opacity=0.8;setScreenState();
-  for(let i=0;i<20;i++)spawnPart(P.x,P.y+1,P.z,0xffb060,
+  for(let i=0;i<20;i++)spawnPart(P.x,P.y+1,P.z,(LOOK?0xffc084:0xffb060),
     {x:(Math.random()-.5)*3,y:Math.random()*2.5,z:(Math.random()-.5)*3},1.2,.4);
   RUN.title=RUN.title||runTitle();
   $('deathLine').innerHTML='<span style="'+RUN_TITLE_CSS+'">'+escHTML(RUN.title)+'</span>'
@@ -7781,7 +7900,7 @@ function updatePlayer(dt,t){
   embers.forEach((e,ei)=>{if(e.taken||e.f!==P.floor)return;
     if(Math.hypot(e.x-P.x,e.z-P.z)<PS.pick+(AB.quickT>0?0.7:0)){e.taken=true;e.grp.visible=false;got=countEmbers();hudEmbers();SFX.ember();
       if(MP){MP.net.takeEmber(MP.code,ei);mpSend({k:'em',i:ei,n:mpGO});}
-      for(let i=0;i<14;i++)spawnPart(e.x,e.grp.position.y,e.z,0xffb060,
+      for(let i=0;i<14;i++)spawnPart(e.x,e.grp.position.y,e.z,(LOOK?0xffc084:0xffb060),
         {x:(Math.random()-.5)*2,y:Math.random()*2,z:(Math.random()-.5)*2},.9,.4);
       awardEther(PAY.ember,'EMBERS RECLAIMED');
       if(got<TOTAL_EMBERS)toast(`EMBER ${got}/${TOTAL_EMBERS} RECLAIMED \u00b7 +${PAY.ember} ETHER`);else openDoor();}});
@@ -7826,11 +7945,12 @@ function updateFX(dt,t){
   if(window.__thunderAt&&t>window.__thunderAt){window.__thunderAt=0;SFX.thunder();}
   const dk=DARK.t>0?0.10:1;
   const camFloor=(state==='title'||vaultOpen)?0:P.floor,under=camFloor===0;
-  windowMats[0].emissiveIntensity=(0.3+lf*7)*dk;
+  windowMats[0].emissiveIntensity=(LOOK?0.9+lf*22:0.3+lf*7)*dk;
   windowMats[1].m.color.setRGB(0.2,0.25,0.36).multiplyScalar((0.3+lf*7)*dk);
   DRESS.tick(dt,t,lf,dk);
   moon.intensity=(0.03+lf*2.6)*(under?0.08:1)*dk;
-  hemi.intensity=(1.7+lf*(under?0.3:2.5))*(DARK.t>0?0.55:1);
+  hemi.intensity=(1.7+lf*(under?0.3:2.5))*(DARK.t>0?0.55:1)*HEMI_K;
+  if(LOOK)LOOK.tick(t,dk,lf);
   const sameFloor=M.floor===P.floor;
   const danger=(state==='play'&&M.goneT<=0)?Math.max(0,Math.min(1,(1-distPM()/13)*(M.state==='chase'?1.35:0.65)))*(sameFloor?1:0.22):0;
   dangerLevel=danger;
@@ -7975,7 +8095,7 @@ function updateCamera(dt,t){
   let lv=P.hiding?0:(P.veiling?0.12:1);if(state==='dead'||state==='win')lv=0;
   FLASH.level+=(lv-FLASH.level)*Math.min(1,dt*(lv<FLASH.level?10:5));
   updateFlashlight(dt,t);}
-let flickT=0;
+let flickT=0,_bnc=4,_iris=1;const _warmB=new THREE.Color(0xd8b890);
 function updateFlashlight(dt,t){
   const L=FLASH.light;
   camera.getWorldDirection(_ld);
@@ -7998,17 +8118,28 @@ function updateFlashlight(dt,t){
   if(DREAD.darkT>0)fl*=settings.reduceFlash?Math.max(0.02,Math.abs(DREAD.darkT-0.85)/0.85):(DREAD.darkT>1.45||DREAD.darkT<0.2?(Math.random()<0.5?0.05:0.6):0.02);
   const tint=_tint.set(myChar().t).lerp(_white,0.82);
   L.color.copy(tint);
-  L.intensity=40*FLASH.level*fl;L.visible=L.intensity>0.05;
+  /* like an eye or a camera: what is close and bright in the beam does not burn out to white */
+  if(LOOK){let ir=Math.min(1,0.5+_bnc/9);
+    if(M.goneT<=0&&M.floor===P.floor){const x=M.x-FLASH.pos.x,y=M.y+1.5-FLASH.pos.y,z=M.z-FLASH.pos.z,d=Math.hypot(x,y,z)||1,c=(x*FLASH.dir.x+y*FLASH.dir.y+z*FLASH.dir.z)/d;
+      if(d<8){const w=Math.max(0,Math.min(1,(c-0.80)/0.12));ir=Math.min(ir,1-w*(1-Math.max(0.14,Math.pow(d/8,1.35))));}}
+    _iris+=(ir-_iris)*Math.min(1,dt*(ir<_iris?12:3));}
+  L.intensity=(LOOK?78*_iris:40)*FLASH.level*fl;if(LOOK){L.visible=true;L.shadow.autoUpdate=L.intensity>0.05;}else L.visible=L.intensity>0.05;   /* switching a light off would make every surface rebuild its shader */
   FLASH.cone.visible=false;
   FLASH.cone.position.copy(FLASH.pos);FLASH.cone.lookAt(_hd.copy(FLASH.pos).add(FLASH.dir));
   FLASH.cone.material.uniforms.uA.value=0.022*FLASH.level*fl;
   const du=window.__dust.material.uniforms;du.uT.value=t;du.uLP.value.copy(FLASH.pos);du.uLD.value.copy(FLASH.dir);du.uOn.value=FLASH.level*fl;
+  if(PROPS&&PROPS.roots.length)PROPS.cull(camera.position.x,camera.position.y-1.4,camera.position.z,FH);
   /* the pool of candle / fire / ember lights follows the camera */
   const cf=(state==='title'||vaultOpen)?0:P.floor;
   updateLightPool(dt,t,camera.position.x,camera.position.y,camera.position.z,cf,DARK.t>0?0.12:1);
   /* your own faint glow — enough to see your feet by */
   if(ghost&&ghost.light){const fp=FP()&&state!=='title'&&!vaultOpen;
-    if(fp){ghost.light.position.set(P.x,P.y+1.4,P.z);ghost.light.color.set(myChar().t).lerp(_white,0.7);
+    if(fp&&LOOK){/* what the torch lights throws light back into the room */
+      const d=FLASH.pos,v=FLASH.dir;let k=0.4;for(;k<13;k+=0.35){const x=d.x+v.x*k,y=d.y+v.y*k,z=d.z+v.z*k;if(y<P.floor*FH+0.05||y>P.floor*FH+5.1||isSolid(P.floor,Math.floor(x/CS),Math.floor(z/CS)))break;}
+      _bnc+=(k-_bnc)*Math.min(1,dt*9);const b=Math.max(0.2,_bnc-0.7-_bnc*0.12);
+      ghost.light.position.set(d.x+v.x*b,d.y+v.y*b+0.25,d.z+v.z*b);ghost.light.color.copy(FLASH.light.color).lerp(_warmB,0.45);
+      ghost.light.intensity=L.intensity*0.062/(1+_bnc*0.10)+(P.hiding?0.05:0.02);ghost.light.distance=11;}
+    else if(fp){ghost.light.position.set(P.x,P.y+1.4,P.z);ghost.light.color.set(myChar().t).lerp(_white,0.7);
       ghost.light.intensity=(P.hiding?0.15:P.veiling?0.5:1.3);ghost.light.distance=6;}
     else if(state==='play'||state==='caught'){ghost.light.color.set(myChar().t);ghost.light.distance=10;}}
   document.getElementById('hideOv').classList.toggle('on',FP()&&P.hiding&&state==='play');
@@ -8050,7 +8181,7 @@ function loop(now){requestAnimationFrame(loop);
   if(MP)mpFrame(dt,t);
   runAsFocus(()=>{updateFX(dt,t);updateCamera(dt,t);});
   if(state!=='title')updateHUD();
-  renderFrame();
+  renderFrame();govern(now);
   }catch(e){fatal('Runtime error: '+e.message);}}
 applyQuality();
 requestAnimationFrame(loop);
@@ -8992,7 +9123,7 @@ function mpApplyEmber(i,uid){
   const e=embers[i];if(!e||e.taken)return;
   e.taken=true;e.grp.visible=false;got=countEmbers();hudEmbers();
   if(!mpSyncing){SFX.ember();
-    for(let k=0;k<14;k++)spawnPart(e.x,e.grp.position.y,e.z,0xffb060,{x:(Math.random()-.5)*2,y:Math.random()*2,z:(Math.random()-.5)*2},.9,.4);
+    for(let k=0;k<14;k++)spawnPart(e.x,e.grp.position.y,e.z,(LOOK?0xffc084:0xffb060),{x:(Math.random()-.5)*2,y:Math.random()*2,z:(Math.random()-.5)*2},.9,.4);
     if(got<TOTAL_EMBERS)toast(`${mpName(uid).toUpperCase()} RECLAIMED AN EMBER · ${got}/${TOTAL_EMBERS}`);}
   if(got>=TOTAL_EMBERS&&!doorOpen&&mpStarted)openDoor();}
 

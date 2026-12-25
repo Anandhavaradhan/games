@@ -16,6 +16,14 @@
    ========================================================= */
 export const NEWS = [
   {
+    id: '2026-12-25-v3-real-look',
+    date: '2026-12-25',
+    tag: 'NEW',
+    title: 'The house looks real now',
+    body: 'Hollowmere V3 has been rebuilt to look as real as we could make it. Candlelight and firelight bounce off the walls, moonlight falls through the window panes, and your torch shines through dust and mist. The walls, floors and rugs are made from real surfaces, and the rooms are full of proper antiques.\n\n' +
+      'The hunters have a new body too. Do not look for too long.\n\nThe rules, skills, skins, co-op and leaderboard have not changed. If the game feels slow, it now makes itself lighter on its own, and you can still pick MEDIUM or LOW in the settings.'
+  },
+  {
     id: '2026-11-04-v3-own-best-night',
     date: '2026-11-04',
     tag: 'FIX',

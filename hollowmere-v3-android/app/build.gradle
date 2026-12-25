@@ -43,7 +43,7 @@ def gameAssets = layout.buildDirectory.dir('gameAssets')
 tasks.register('copyGame', Copy) {
     into gameAssets
     from(rootProject.file('../hollowmere-v3')) {
-        include '*.html', '*.js', '*.mp3'
+        include '*.html', '*.js', '*.mp3', 'assets/**'
         exclude 'admin.html'
         into 'www'
     }
