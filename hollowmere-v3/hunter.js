@@ -5,14 +5,14 @@
    the front of the skull. Until the body arrives, or if it never does, the one built in code stands in.
    ===================================================================== */
 export default function makeHunter(THREE,opt){
-  const H={list:[],ready:false},base='assets/m/';let geo=null,mat=null,man=null;
+  const H={list:[],ready:false},base='assets/m/';let geo=null,mat=null,man=null,gmat=null;
   const image=(url,srgb,rep)=>new Promise((ok,no)=>{const im=new Image();im.decoding='async';im.onload=()=>{let src=im;
       if(opt.max&&im.width>opt.max){src=document.createElement('canvas');src.width=src.height=opt.max;src.getContext('2d').drawImage(im,0,0,opt.max,opt.max);}
       const t=new THREE.Texture(src);t.flipY=false;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(rep)t.repeat.set(rep[0],rep[1]);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=opt.aniso||4;t.needsUpdate=true;ok(t);};
     im.onerror=()=>no(new Error('missing '+url));im.src=url;});
   /* wet black strands, four locks side by side */
   function strands(){const c=document.createElement('canvas');c.width=512;c.height=512;const g=c.getContext('2d');let s=9;const R=()=>{s=(s*16807)%2147483647;return s/2147483647;};
-    for(let q=0;q<4;q++){for(let i=0;i<150;i++){const n=(R()+R()+R())/3,x=q*128+8+n*112,cl=(Math.floor(R()*5)+.5)/5*96+16+q*128,len=512*(0.5+R()*0.5)*(1-Math.abs(n-.5)*.5),b=70+R()*150|0;
+    for(let q=0;q<4;q++){for(let i=0;i<150;i++){const n=(R()+R()+R())/3,x=q*128+8+n*112,cl=(Math.floor(R()*5)+.5)/5*96+16+q*128,len=512*(0.5+R()*0.5)*(1-Math.abs(n-.5)*.5),b=18+Math.pow(R(),1.7)*237|0;
         g.strokeStyle='rgba('+b+','+b+','+b+','+(0.65+R()*0.35)+')';g.lineWidth=0.8+R()*1.5;g.beginPath();g.moveTo(x,0);const w=R()*6.28,a=R()*4;
         for(let y=0;y<=len;y+=16){const t=y/512;g.lineTo(x+(cl-x)*t*t*0.75+Math.sin(t*7+w)*a*t,y);}g.stroke();}}
     /* keep the colour under the gaps, so the edges do not go pale */
@@ -56,9 +56,9 @@ export default function makeHunter(THREE,opt){
       G.setIndex(new THREE.BufferAttribute(p.n>65535?new Uint32Array(b,p.ix,p.i):new Uint16Array(b,p.ix,p.i),1));geo[k]=G;}
     const D=THREE.DoubleSide,V2=(x,y)=>new THREE.Vector2(x,y===undefined?x:y);
     mat={skin:skinMat(false),face:skinMat(true),bone:plain({vertexColors:true,roughness:0.28},0.05),
-      cloth:plain({vertexColors:true,color:0x9c9c9c,map:cl,normalMap:li,normalScale:V2(1.1),roughness:0.93,alphaTest:0.5,side:D},0.10),
-      hair:plain({vertexColors:true,map:strands(),color:0x1a1613,roughness:0.34,alphaTest:0.34,side:D},0.05)};
-    H.ready=true;H.list.forEach(hang);H.list=[];};
+      cloth:plain({vertexColors:true,color:0x67635b,map:cl,normalMap:li,normalScale:V2(1.1),roughness:0.93,alphaTest:0.5,side:D},0.10),
+      hair:plain({vertexColors:true,map:strands(),color:0x1d1814,roughness:0.5,alphaTest:0.34,side:D},0.02)};
+    mat.veil=mat.hair;H.ready=true;H.list.forEach(hang);H.list=[];};
   const SPH=new THREE.Sphere(new THREE.Vector3(0,1.1,0),1.9);
   function hang(mon){
     const old=[];mon.g.traverse(o=>{if(o.isMesh)old.push(o);});old.forEach(o=>{o.visible=false;});
@@ -70,7 +70,19 @@ export default function makeHunter(THREE,opt){
     const inv=B.map(o=>{const m=new THREE.Matrix4();for(let p=o;p!==mon.g;p=p.parent){p.updateMatrix();m.premultiply(p.matrix);}return m.invert();});
     B.forEach((o,i)=>{o.position.copy(keep[i][0]);o.quaternion.copy(keep[i][1]);o.scale.copy(keep[i][2]);});
     const sk=new THREE.Skeleton(B,inv),I=new THREE.Matrix4();mon.body={};
-    for(const k in geo){const m=new THREE.SkinnedMesh(geo[k],mat[k]);m.bind(sk,I);m.boundingSphere=SPH;m.castShadow=k!=='bone';m.receiveShadow=k!=='hair';mon.g.add(m);mon.body[k]=m;}
-    mon.hair=hb;mon.real=true;}
+    for(const k in geo){const m=new THREE.SkinnedMesh(geo[k],mat[k]);m.bind(sk,I);m.boundingSphere=SPH;m.castShadow=k!=='bone';m.receiveShadow=k!=='hair'&&k!=='veil';mon.g.add(m);mon.body[k]=m;}
+    mon.hair=hb;mon.real=true;if(mon.onBody)mon.onBody();}
+  /* the same body as something that is not quite there: cold, pale, and it comes and goes like smoke */
+  function ghostly(m,name){const g=m.clone(),old=m.onBeforeCompile,key=m.customProgramCacheKey;
+    g.color.multiply(new THREE.Color(name==='hair'||name==='veil'?0xffffff:name==='face'?0x8f9aa8:0xb8c8dc));if(name==='skin'||name==='face')g.roughness=0.82;
+    g.onBeforeCompile=(sh,r)=>{(m._hmOBC||old).call(g,sh,r);sh.uniforms.uSm=H.uSm;sh.uniforms.uSt=H.uSt;sh.uniforms.uGl=H.uGl;
+      sh.fragmentShader='uniform float uSm,uSt,uGl;\n'+(/varying vec3 vBd/.test(sh.fragmentShader)?'':'varying vec3 vBd,vBn;\n')+
+        'float hmH(vec3 p){p=fract(p*0.3183099+0.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}\nfloat hmN(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);return mix(mix(mix(hmH(i),hmH(i+vec3(1,0,0)),f.x),mix(hmH(i+vec3(0,1,0)),hmH(i+vec3(1,1,0)),f.x),f.y),mix(mix(hmH(i+vec3(0,0,1)),hmH(i+vec3(1,0,1)),f.x),mix(hmH(i+vec3(0,1,1)),hmH(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+
+        sh.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nfloat smN=hmN(vBd*vec3(17.0,3.5,17.0)+vec3(0.0,-uSt*0.6,0.0))*0.55+hmN(vBd*vec3(60.0,14.0,60.0)+uSt*0.4)*0.25+hmH(vec3(gl_FragCoord.xy*0.37,fract(uSt)*9.0))*0.20;float smK=uSm*1.25-0.12-0.55*(1.0-smoothstep(0.0,0.95,vBd.y));if(smN>smK)discard;')
+        .replace('#include <opaque_fragment>','outgoingLight+=vec3(0.10,0.15,0.22)*uSm*uGl*('+(name==='hair'||name==='veil'?'0.006':'0.012+0.11*pow(1.0-saturate(dot(normal,normalize(vViewPosition))),2.5)')+'+0.02*smoothstep(0.10,0.0,smK-smN));\n#include <opaque_fragment>');};
+    g.customProgramCacheKey=()=>'ghost'+name;return g;}
+  H.uSm={value:1};H.uGl={value:1};H.uSt={value:0};
+  H.ghost=function(mon){const go=()=>{if(!gmat){gmat={};for(const k in mat)gmat[k]=ghostly(mat[k],k);}for(const k in mon.body){mon.body[k].material=gmat[k];mon.body[k].castShadow=false;}mon.spirit=true;};
+    if(mon.body)go();else mon.onBody=go;return mon;};
   H.put=function(mon){if(H.ready)hang(mon);else H.list.push(mon);return mon;};
   return H;}

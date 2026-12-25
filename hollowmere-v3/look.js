@@ -21,7 +21,7 @@ const U={
   uGIs:{value:new THREE.Vector4(1,1,1,0)},          /* W*CS, D*CS, floor height, volume ready */
   uPlan:{value:black2()},uPlanS:{value:new THREE.Vector4(1,1,1,2.2)},   /* W, D, NF, CS */
   uMoonD:{value:new V3(-0.44,0.56,0.70).normalize()},uMoonC:{value:new V3(0.05,0.065,0.1)},
-  uCand:{value:1},uWin:{value:new V3(0.35,0.45,0.7)},uAmb:{value:new V3(0.010,0.013,0.019)},
+  uCand:{value:1},uDead0:{value:new THREE.Vector4(0,-99,0,0)},uDead1:{value:new THREE.Vector4(0,-99,0,0)},uWin:{value:new V3(0.35,0.45,0.7)},uAmb:{value:new V3(0.010,0.013,0.019)},
   uTm:{value:0},uSpecK:{value:1}};
 
 /* ---------- what every surface asks of the light ---------- */
@@ -32,6 +32,9 @@ uniform vec3 uMoonD,uMoonC,uWin,uAmb;uniform float uCand,uTm,uSpecK;
 vec3 hmUV(vec3 p){float f=clamp(floor(p.y/uGIs.z+0.0005),0.0,uPlanS.z-1.0);
   float y=clamp((p.y-f*uGIs.z)/5.2*${NYF}.0,0.5,${NYF}.0-0.5);
   return vec3(p.x/uGIs.x,(f*${NYF}.0+y)/(${NYF}.0*uPlanS.z),p.z/uGIs.y);}
+/* flames fail where the dead stand */
+uniform vec4 uDead0,uDead1;
+float hmDead(vec3 p){vec3 a=p-uDead0.xyz,b=p-uDead1.xyz;a.y*=1.6;b.y*=1.6;return (1.0-uDead0.w*(1.0-smoothstep(2.5,9.5,length(a))))*(1.0-uDead1.w*(1.0-smoothstep(2.5,9.5,length(b))));}
 float hmFlick(vec3 p){float k=floor(p.x*0.16)+floor(p.z*0.16)*7.0+floor(p.y*0.18)*13.0;
   return 0.93+0.05*sin(uTm*9.7+k)+0.03*sin(uTm*23.0+k*2.1)+0.025*sin(uTm*4.1+k*3.7);}
 /* the plan: r = wall, g = window in this outside wall cell, b = attic window */
@@ -62,7 +65,7 @@ const GLSL_SURF=`
   if(uGIs.w>0.5){
     vec3 hu=hmUV(hW+hN*0.22);vec4 g0=texture(uGI0,hu);vec3 d1=texture(uGI1,hu).xyz*2.0-1.0,d2=texture(uGI2,hu).xyz*2.0-1.0;
     float m1=min(length(d1),0.96),m2=min(length(d2),0.96);vec3 n1=d1/max(m1,1e-3),n2=d2/max(m2,1e-3);
-    float fl=hmFlick(hW)*uCand;
+    vec3 fl=hmFlick(hW)*hmDead(hW)*uCand*vec3(0.92,1.0,1.12);
     float p1=1.0+2.0*m1,a1=(1.0-m1)/(1.0+m1),q1=0.5+0.5*dot(n1,hN);
     float p2=1.0+2.0*m2,a2=(1.0-m2)/(1.0+m2),q2=0.5+0.5*dot(n2,hN);
     vec3 e1=g0.rgb*fl,e2=uWin*g0.a;
@@ -227,7 +230,7 @@ LOOK.camera=function(renderer){
         float ly=p.y-floor(p.y/uGIs.z)*uGIs.z,cel=step(p.y,uGIs.z);
         float d=dens*(0.65+0.7*n3(p*0.9+vec3(uTm*0.05,uTm*0.02,-uTm*0.04)));
         d+=mist*cel*exp(-ly*2.6)*(0.3+1.4*n3(p*vec3(1.3,2.2,1.3)+vec3(uTm*0.07,0.0,uTm*0.05)));
-        vec3 L=uAmb;if(uGIs.w>0.5){vec4 g=texture(uGI0,hmUV(p));L+=g.rgb*uCand*1.5+uWin*g.a*1.2;}
+        vec3 L=uAmb;if(uGIs.w>0.5){vec4 g=texture(uGI0,hmUV(p));L+=g.rgb*uCand*hmDead(p)*1.5+uWin*g.a*1.2;}
         #ifdef MOONAIR
         float mv=hmMoon(p);if(mv>0.0){float c=dot(rd,uMoonD);L+=uMoonC*mv*(0.5+1.4*pow(max(c,0.0),4.0));}
         #endif

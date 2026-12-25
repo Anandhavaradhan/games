@@ -684,7 +684,7 @@
   #fx-red{background:#2a0000}
   #hideOv{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .45s;
     background:radial-gradient(ellipse at 50% 50%,transparent 16%,rgba(0,0,0,.92) 78%),
-      repeating-linear-gradient(180deg,rgba(3,2,2,.985) 0 46px,rgba(3,2,2,.25) 46px 54px,rgba(3,2,2,.985) 54px 58px)}
+      repeating-linear-gradient(180deg,rgba(3,2,2,.985) 0 41px,rgba(3,2,2,.2) 42px 54px,rgba(3,2,2,.985) 55px 58px)}
   #hideOv.on{opacity:1}
   .overlay{background:radial-gradient(ellipse at center,rgba(2,2,3,.45) 0%,rgba(1,1,2,.93) 78%)}
   .overlay h1{font-weight:600;letter-spacing:.32em;color:#cfc7b5;animation:flick 7s infinite;
@@ -1107,8 +1107,8 @@ const settings={sens:isTouch?1.3:1.0, invertY:false, vol:0.8, reduceFlash:PREFER
    NORMAL, HARD and NIGHTMARE are a new house every night with a hunter bound to each floor
    (see ONE HUNTER PER FLOOR). Normal carries what used to be Easy's tuning, Hard what used to be Normal's. */
 const DIFFS={
-  easy:     {n:'EASY',     speed:0.85,sight:0.8, hear:0.75,notice:1.4, cap:0.85,scare:0,every:1,  classic:1,d:'The old house, the same every night, and one slow, half-blind thing that roams every floor. No jumpscares.'},
-  normal:   {n:'NORMAL',   speed:0.85,sight:0.8, hear:0.75,notice:1.4, cap:0.85,scare:0,every:1,  d:'A new house every night and a hunter on every floor \u2014 slower, half-blind ones. No jumpscares.'},
+  easy:     {n:'EASY',     speed:0.85,sight:0.8, hear:0.75,notice:1.4, cap:0.85,scare:0,every:1,  classic:1,d:'The old house, the same every night, and one slow, half-blind thing that roams every floor. The ghost keeps her distance. No jumpscares.'},
+  normal:   {n:'NORMAL',   speed:0.85,sight:0.8, hear:0.75,notice:1.4, cap:0.85,scare:0,every:1,  d:'A new house every night and a hunter on every floor \u2014 slower, half-blind ones. And the ghost of the house, who comes closer than you would like.'},
   hard:     {n:'HARD',     speed:1,   sight:1,   hear:1,   notice:1,   cap:0,   scare:1,every:1,  d:'A new house every night and a hunter on every floor. The face, but it stays where it is.'},
   nightmare:{n:'NIGHTMARE',speed:1.2, sight:1.25,hear:1.4, notice:0.6, cap:0.97,scare:2,every:0.7,d:'A new house, a hunter on every floor, and one teleports in front of you when it scares you \u2014 and then it hunts.'}
 };
@@ -3142,6 +3142,18 @@ let decorFaceOK=null,decorPlace=null;
  const sm=instList(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({map:stainTex,transparent:true,depthWrite:false,roughness:0.3,
    polygonOffset:true,polygonOffsetFactor:-1}),stains);sm.receiveShadow=true;
  const pm=instList(new THREE.PlaneGeometry(1,1),std({map:paperTex,roughness:0.9,polygonOffset:true,polygonOffsetFactor:-1}),papers);pm.receiveShadow=true;
+ /* what has come off the walls: plaster in crumbs and lumps, splinters of lath, more paper. it gathers along the walls */
+ if(LOOK){const Q=mulberry32(4242),chunk=k=>{const g=new THREE.IcosahedronGeometry(1,0),p=g.attributes.position,q=mulberry32(k),m={};
+     for(let i=0;i<p.count;i++){const key=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>v.toFixed(2)).join(),j=m[key]||(m[key]=[.55+q()*.7,.35+q()*.5,.55+q()*.7]);p.setXYZ(i,p.getX(i)*j[0],p.getY(i)*j[1],p.getZ(i)*j[2]);}
+     g.computeVertexNormals();g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(p.count*2),2));return g;};
+   const geos=[chunk(3),chunk(8)],pl=std({color:0x8d8778,roughness:0.95}),st=std({color:0x4a4845,roughness:0.95}),wd=std({color:0x3a2a1c,roughness:0.85}),lath=new THREE.BoxGeometry(1,1,1),torn=std({map:paperTex,roughness:0.95,side:THREE.DoubleSide});
+   for(let f=0;f<NF;f++){const A=[[],[]],L=[],T=[];
+     for(const[x,z]of openCells[f]){const sides=[[1,0],[-1,0],[0,1],[0,-1]].filter(([a,b])=>isSolid(f,x+a,z+b));
+       for(const[a,b]of sides){if(Q()>0.6)continue;const cx=(x+.5+a*.42)*CS+(b?(Q()-.5)*CS*.8:0),cz=(z+.5+b*.42)*CS+(a?(Q()-.5)*CS*.8:0),n=5+(Q()*Q()*26|0);
+         for(let i=0;i<n;i++){const r=Math.pow(Q(),1.6)*.75,w=Q()*6.28,sz=.009+Math.pow(Q(),3)*.10,px=cx+Math.cos(w)*r*(a?.45:1)-a*r*.3,pz=cz+Math.sin(w)*r*(b?.45:1)-b*r*.3;A[i&1].push([px,f*FH+sz*.3,pz,sz*(.8+Q()*.6),sz,sz*(.8+Q()*.6),Q()*.5,Q()*6,Q()*.5]);}
+         if(f&&Q()<.35)for(let i=0;i<2+Q()*3;i++)L.push([cx-a*Q()*.4+(Q()-.5)*.5,f*FH+.012+i*.006,cz-b*Q()*.4+(Q()-.5)*.5,.16+Q()*.34,.008,.022,(Q()-.5)*.1,Q()*6,(Q()-.5)*.06]);}
+       if(f&&Q()<.07)T.push([(x+Q())*CS,f*FH+.02,(z+Q())*CS,.2,.26,1,-Math.PI/2+(Q()-.5)*.16,(Q()-.5)*.16,Q()*6]);}
+     geos.forEach((g,i)=>{const m=instList(g,f?pl:st,A[i]);m.receiveShadow=true;m.computeBoundingSphere();});const l=instList(lath,wd,L);l.receiveShadow=true;l.computeBoundingSphere();const t=instList(new THREE.PlaneGeometry(1,1),torn,T);t.receiveShadow=true;t.computeBoundingSphere();}}
  const webMat=new THREE.MeshBasicMaterial({map:texCobweb,transparent:true,depthWrite:false,color:0x9aa0ac,opacity:.55,side:THREE.DoubleSide});
  const wl=[];doorways.forEach((d,i)=>{if(i%2)return;const cx=(d.x+.5)*CS,cz=(d.z+.5)*CS,y=d.f*FH+LINTEL-0.02;
    if(d.ax==='x')wl.push([d.x*CS+JAMB+0.25,y-0.25,cz+CS/2-0.05,0.55,0.55,1,0,0,Math.PI]);
@@ -3423,21 +3435,24 @@ if(LOOK){const cell=new Uint8Array(W*D*NF),plan=new Uint8Array(W*D*NF*4);
   const lights=LSPOTS.filter(s=>s.on&&s.base>0).map(s=>{s.vol=true;return{x:s.x,y:s.y,z:s.z,r:Math.min(14,6+Math.sqrt(s.base)*2.6),col:[s.col.r*s.base,s.col.g*s.base,s.col.b*s.base]};});
   LOOK.bake({W,D,NF,CS,FH,cell,plan,lights,windows:wins,
     albedo:[[[.17,.17,.16],[.14,.14,.14],[.16,.12,.08]],[[.22,.22,.17],[.15,.09,.06],[.42,.39,.34]],[[.26,.17,.14],[.14,.10,.07],[.42,.39,.34]],[[.20,.16,.12],[.18,.15,.12],[.18,.14,.10]]]});
-  LOOK.tick=(t,dk,lf)=>{const u=LOOK.U;u.uTm.value=t%1000;u.uCand.value=dk;u.uWin.value.set(0.30,0.40,0.66).multiplyScalar((0.55+lf*16)*dk);
+  LOOK.cand=0.34;LOOK.dim=0;   /* dim: 1 = the ghost has put every flame out */
+  LOOK.tick=(t,dk,lf)=>{const u=LOOK.U;u.uTm.value=t%1000;u.uCand.value=dk*LOOK.cand*(1-LOOK.dim);u.uWin.value.set(0.30,0.40,0.66).multiplyScalar((0.55+lf*16)*dk);
     u.uMoonC.value.set(0.40,0.52,0.82).multiplyScalar((1.5+lf*22)*dk);u.uAmb.value.set(0.010,0.013,0.019).multiplyScalar(dk);};}
 /* ---------- flames and their haloes: two point clouds, dimmed where the thing stands ---------- */
 const texFlameSq=canvasToTex(cv(64,64,(g)=>{const r=g.createRadialGradient(32,44,1,32,40,22);
   r.addColorStop(0,'rgba(255,250,230,1)');r.addColorStop(0.3,'rgba(255,205,120,.9)');r.addColorStop(0.65,'rgba(255,120,40,.35)');r.addColorStop(1,'rgba(255,80,20,0)');
   g.fillStyle=r;g.beginPath();g.moveTo(32,4);g.bezierCurveTo(44,26,46,52,32,62);g.bezierCurveTo(18,52,20,26,32,4);g.fill();}),true);
-const CANDLE_U={uT:{value:0},uScale:{value:600},uDark:{value:1},uMon:{value:new THREE.Vector3(0,-99,0)},uMonOn:{value:0},map:{value:texFlameSq}};
+const CANDLE_U={uT:{value:0},uScale:{value:600},uDark:{value:1},uMon:{value:new THREE.Vector3(0,-99,0)},uMonOn:{value:0},uMon2:{value:new THREE.Vector4(0,-99,0,0)},map:{value:texFlameSq}};
 {scene.updateMatrixWorld(true);const n=CANDLE_PTS.length,pos=new Float32Array(n*3),sz=new Float32Array(n),ph=new Float32Array(n),v=new THREE.Vector3();
  CANDLE_PTS.forEach((c,i)=>{c.mk.getWorldPosition(v);pos[i*3]=v.x;pos[i*3+1]=v.y;pos[i*3+2]=v.z;sz[i]=c.s;ph[i]=Math.random()*100;});
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('sz',new THREE.BufferAttribute(sz,1));g.setAttribute('ph',new THREE.BufferAttribute(ph,1));
- const vs=(k)=>`attribute float sz,ph;uniform float uT,uScale,uDark,uMonOn;uniform vec3 uMon;varying float vA;
+ const vs=(k)=>`attribute float sz,ph;uniform float uT,uScale,uDark,uMonOn;uniform vec3 uMon;uniform vec4 uMon2;varying float vA;
    void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;
      float fl=0.86+0.1*sin(uT*17.0+ph)+0.06*sin(uT*37.0+ph*2.3);
-     float d=length(position.xz-uMon.xz);float near=uMonOn*step(abs(position.y-uMon.y-1.2),3.0)*(1.0-smoothstep(1.4,2.8,d));
-     vA=fl*uDark*(1.0-near*0.85);gl_PointSize=clamp(uScale*${k}*sz*fl/-mv.z,1.0,512.0);}`;
+     float d=length(position.xz-uMon.xz);float near=uMonOn*step(abs(position.y-uMon.y-1.2),3.0)*(1.0-smoothstep(2.0,6.5,d));
+     float d2=length(position.xz-uMon2.xz);near=max(near,uMon2.w*step(abs(position.y-uMon2.y-1.2),3.0)*(1.0-smoothstep(2.0,8.0,d2)));
+     fl*=1.0-near*(0.35+0.35*sin(uT*23.0+ph*3.0));
+     vA=fl*uDark*(1.0-near*0.97);gl_PointSize=clamp(uScale*${k}*sz*fl/-mv.z,1.0,512.0);}`;
  const fs=(glow)=>`uniform sampler2D map;varying float vA;void main(){vec2 pc=vec2(gl_PointCoord.x,1.0-gl_PointCoord.y);
    vec4 c=texture2D(map,pc);gl_FragColor=vec4(c.rgb*${glow?'vec3(1.0,0.5,0.2)*'+(LOOK?'0.045':'0.32'):'vec3(1.0,0.80,0.52)*'+(LOOK?'5.5':'0.9')}*c.a*vA,1.0);}`;
  const fm=new THREE.ShaderMaterial({uniforms:CANDLE_U,vertexShader:vs('0.11'),fragmentShader:fs(false),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
@@ -3488,6 +3503,7 @@ const FLASH={light:null,dir:new THREE.Vector3(0,0,1),pos:new THREE.Vector3(),on:
 const POOL=[];for(let i=0;i<(settings.quality==='low'?2:4);i++){const l=new THREE.PointLight((LOOK?0xffb877:0xffa050),0,8,2);scene.add(l);POOL.push({l,spot:null,k:0});}
 function updateLightPool(dt,t,cx,cy,cz,cf,dk){
   const sc=s=>{if(!s.on||s.base<=0)return -1;const d2=(s.x-cx)**2+(s.y-cy)**2+(s.z-cz)**2;return s.base/(d2+4)*(s.f===cf?1:0.05);};
+  if(LOOK){const a=LOOK.U.uDead0.value,b=LOOK.U.uDead1.value,k=v=>{return s=>{if(!v.w)return 1;const d=Math.hypot(s.x-v.x,(s.y-v.y)*1.6,s.z-v.z);return 1-v.w*Math.max(0,Math.min(1,(8-d)/5));};},ka=k(a),kb=k(b);LSPOTS.forEach(s=>s.dead=s.ember?1:ka(s)*kb(s));}
   const ranked=LSPOTS.filter(s=>s.on&&s.base>0).map(s=>[sc(s),s]).sort((a,b)=>b[0]-a[0]).slice(0,POOL.length).map(e=>e[1]);
   POOL.forEach(p=>{if(p.spot&&ranked.indexOf(p.spot)<0)p.want=null;else p.want=p.spot;});
   const free=ranked.filter(s=>!POOL.some(p=>p.spot===s&&p.want===s));
@@ -3497,7 +3513,7 @@ function updateLightPool(dt,t,cx,cy,cz,cf,dk){
     else p.k=Math.min(1,p.k+dt*3);
     const s=p.spot;if(!s){p.l.intensity=0;return;}
     const fl=1-s.fl*0.5+s.fl*(0.5*Math.sin(t*9.1+s.x)*0.5+Math.random()*0.5);
-    p.l.intensity=s.base*fl*p.k*dk*(s.vol&&LOOK&&LOOK.U.uGIs.value.w?0.45:1);p.l.distance=Math.max(5,Math.sqrt(s.base)*3.2);});}
+    p.l.intensity=s.base*fl*p.k*dk*(LOOK?(s.dead==null?1:s.dead)*(s.vol&&LOOK.U.uGIs.value.w?0.16:0.55):1);p.l.distance=Math.max(5,Math.sqrt(s.base)*3.2);});}
 
 /* ---------- post: tone map, bloom, grain, vignette, a little lens fringe ---------- */
 const POST={ok:false,rt:null,bA:null,bB:null,scene:new THREE.Scene(),cam:new THREE.OrthographicCamera(-1,1,1,-1,0,1),
@@ -3539,7 +3555,9 @@ function govSet(l){const was=GOV.lv;GOV.lv=l;GOV.hold=1.5;if(!CAM||!CAM.ok)retur
 /* build every shader while the title is up, so nothing stutters the first time you meet it */
 let _warm=false;
 function warmShaders(){if(_warm||!POST.ok||!renderer.compileAsync)return;_warm=true;
-  try{renderer.setRenderTarget(CAM.rt);renderer.compileAsync(scene,camera).catch(()=>{});}catch(e){}renderer.setRenderTarget(null);}
+  /* the ghost is hidden until her first scene: get her ready too, or that scene would stutter */
+  const pv=phantom.g.visible;phantom.g.visible=true;
+  try{renderer.setRenderTarget(CAM.rt);renderer.compileAsync(scene,camera).catch(()=>{});}catch(e){}renderer.setRenderTarget(null);phantom.g.visible=pv;}
 let lastFrameT=0;
 function renderFrame(){
   const u=POST.u;
@@ -4563,6 +4581,14 @@ function animateMonster(dt,t){
     A.sh.rotation.x+=(sx+jit()-A.sh.rotation.x)*Math.min(1,dt*(hunt||caught?9:5));
     A.sh.rotation.z+=(sz-A.sh.rotation.z)*k;
     A.el.rotation.x+=(ex-A.el.rotation.x)*k;A.wr.rotation.x+=(wx+Math.sin(t*3.1+i*2)*0.08-A.wr.rotation.x)*k;});
+  if(mon.real){/* crooked: one shoulder dropped, one arm carried wrong */
+    const q=hunt||caught?0.4:1;mon.spine.rotation.z+=0.06*q;mon.chestG.rotation.z=0.09*q;
+    if(!hunt&&!caught){mon.arms[0].sh.rotation.z=0.0;mon.arms[1].sh.rotation.z=-0.15;mon.arms[1].el.rotation.x=Math.min(mon.arms[1].el.rotation.x,-0.42);mon.arms[1].wr.rotation.x=-0.5;}
+    if(mon.body&&mon.body.veil)mon.body.veil.visible=!(hunt||caught);
+    /* every so often the whole of it seizes */
+    mon.fitT=(mon.fitT==null?4:mon.fitT)-dt;if(mon.fitT<-0.38)mon.fitT=hunt?1.6+Math.random()*2:5+Math.random()*7;
+    if(mon.fitT<0&&!stun){if(!mon.fit){mon.fit=true;if(!mon.mute&&state==='play'&&M.goneT<=0&&SND&&monPan&&Math.hypot(M.x-P.x,M.z-P.z)<18)SND.play(SND.pick('bone',3),{vol:1.1,rate:.9,out:monPan});}
+      const f=0.5;mon.arms[1].sh.rotation.x+=Math.sin(t*61)*0.18*f;mon.arms[0].sh.rotation.x+=Math.sin(t*53)*0.14*f;mon.chestG.rotation.y+=Math.sin(t*47)*0.16*f;}else mon.fit=false;}
   /* the head: held level whatever the body does, and it twitches */
   mon.twT-=dt;
   if(mon.twT<=0){const busy=M.state==='patrol'?1:(M.state==='search'||M.state==='investigate'?1.6:0.5);
@@ -4572,9 +4598,14 @@ function animateMonster(dt,t){
   const snap=Math.min(1,dt*(hunt?30:16));
   mon.twc.x+=(mon.tw.x-mon.twc.x)*snap;mon.twc.y+=(mon.tw.y-mon.twc.y)*snap;mon.twc.z+=(mon.tw.z-mon.twc.z)*snap;
   const lev=-(mon.spine.rotation.x+mon.chestG.rotation.x);
-  if(caught){mon.neckG.rotation.x=lev*0.5-0.1;mon.headG.rotation.set(lev*0.5+0.15,0,Math.sin(t*2)*0.12+0.35);}
+  if(caught){mon.neckG.rotation.y=0;mon.neckG.rotation.x=lev*0.5-0.1;mon.headG.rotation.set(lev*0.5+0.15,0,Math.sin(t*2)*0.12+0.35);if(mon.real&&!settings.calmCam){const q=Math.min(1,caughtT);mon.headG.rotation.z+=Math.sin(t*41)*0.09*q;mon.headG.rotation.y=Math.sin(t*53)*0.10*q;}}
   else{mon.neckG.rotation.x=lev*0.35+(hunt?0.25:0.1);
-    mon.headG.rotation.set(lev*0.65-0.1+mon.twc.x+jit()-(hunt?0.2:0),mon.twc.y+(hunt?Math.sin(t*23)*0.03:0),mon.twc.z+(stun?Math.sin(t*40)*0.05:0));}
+    mon.headG.rotation.set(lev*0.65-0.1+mon.twc.x+jit()-(hunt?0.2:0),mon.twc.y+(hunt?Math.sin(t*23)*0.03:0),mon.twc.z+(stun?Math.sin(t*40)*0.05:0));
+    if(mon.real){const q=hunt?0.10:0.24;mon.headG.rotation.z+=q;
+      /* your light on it: the head turns to you while the body walks on */
+      const lit=!hunt&&!stun&&FLASH.level>0.3&&M.floor===P.floor&&Math.hypot(M.x-P.x,M.z-P.z)<13;let ry=Math.atan2(P.x-M.x,P.z-M.z)-M.yaw;while(ry>Math.PI)ry-=2*Math.PI;while(ry<-Math.PI)ry+=2*Math.PI;
+      const w=lit?Math.max(-1.35,Math.min(1.35,ry)):0;mon.stare=(mon.stare||0)+(w-(mon.stare||0))*Math.min(1,dt*1.8);mon.neckG.rotation.y=mon.stare*0.4;mon.headG.rotation.y+=mon.stare*0.6;
+      if(mon.fit){mon.headG.rotation.z+=Math.sin(t*67)*0.32;mon.headG.rotation.y+=Math.sin(t*59)*0.28;}}}
   /* the jaw: shut while it walks, hanging when it hunts, unhinged when it feeds */
   let jw=hunt?0.38+Math.sin(t*13)*0.06:(mon.real?0.14:0);
   if(caught)jw=Math.min(1.15,caughtT*1.9)+Math.sin(t*30)*0.03;
@@ -4957,7 +4988,8 @@ function moveEnt(ent,vx,vz,dt){
   ent.y+=(gh-ent.y)*Math.min(1,dt*12);}
 
 /* ================= AUDIO =================
-   Everything is still synthesised — nothing to download — but it now sits
+   Real recordings (sound.js) stand in front of a made-up version of every
+   sound, which plays until they arrive or if they never do. It all sits
    in a room: a convolution reverb built from decaying noise, the thing's
    sounds placed in 3D (HRTF) and muffled through walls and floors, your own
    steps changing with what is under them, rain on the roof.
@@ -4972,6 +5004,10 @@ function makeIR(sec,decay){const n=Math.floor(AC.sampleRate*sec),b=AC.createBuff
       if(i<AC.sampleRate*0.08&&Math.random()<0.004)v*=6;          /* a few early reflections */
       d[i]=v;}}
   return b;}
+let SND=null;try{SND=(await import('./sound.js')).default();SND.fetch();}catch(e){console.warn('sound.js unavailable',e);}
+/* once a recording has come, it takes the place of the noise that stood in for it */
+function swapBed(name,made,to,vol,rate){if(!SND)return;SND.when(name,()=>{try{made.forEach(n=>n.disconnect());}catch(e){}});return SND.loop(name,to,vol,rate);}
+let BEDS={};
 function initAudio(){if(AC)return;try{
   AC=new (window.AudioContext||window.webkitAudioContext)();
   master=AC.createGain();master.gain.value=settings.vol;
@@ -4979,6 +5015,7 @@ function initAudio(){if(AC)return;try{
   master.connect(comp);comp.connect(AC.destination);
   /* echoIn is the reverb send every sound can use */
   echoIn=AC.createGain();echoIn.gain.value=1;
+  if(SND)SND.wake(AC,master,echoIn);
   const conv=AC.createConvolver();conv.buffer=makeIR(3.2,2.6);
   const wet=AC.createGain();wet.gain.value=0.55;const pre=AC.createBiquadFilter();pre.type='lowpass';pre.frequency.value=4200;
   echoIn.connect(pre);pre.connect(conv);conv.connect(wet);wet.connect(master);
@@ -4995,12 +5032,14 @@ function initAudio(){if(AC)return;try{
   wl.frequency.value=0.045;wlg.gain.value=0.025;wl.connect(wlg);wlg.connect(wg.gain);
   const wl2=AC.createOscillator(),wl2g=AC.createGain();wl2.frequency.value=0.11;wl2g.gain.value=140;wl2.connect(wl2g);wl2g.connect(wf.frequency);
   wS.connect(wf);wf.connect(wg);wg.connect(master);wg.connect(echoIn);wS.start();wl.start();wl2.start();
+  BEDS.wind=swapBed('wind',[wg],master,0.10);BEDS.drone=SND&&SND.loop('drone',master,0.16);
   /* rain: a hiss on the roof and glass, duller the deeper you go */
   const rS=AC.createBufferSource();rS.buffer=noiseBuf;rS.loop=true;rS.playbackRate.value=0.93;
   const rh=AC.createBiquadFilter();rh.type='highpass';rh.frequency.value=700;
   rainLP=AC.createBiquadFilter();rainLP.type='lowpass';rainLP.frequency.value=5000;
   rainGain=AC.createGain();rainGain.gain.value=0.028;
   rS.connect(rh);rh.connect(rainLP);rainLP.connect(rainGain);rainGain.connect(master);rS.start();
+  BEDS.rain=swapBed('rain',[rh],rainLP,5.5);
   /* running: cloth and air */
   const dS=AC.createBufferSource();dS.buffer=noiseBuf;dS.loop=true;
   const df=AC.createBiquadFilter();df.type='bandpass';df.frequency.value=900;df.Q.value=0.6;
@@ -5021,7 +5060,8 @@ function initAudio(){if(AC)return;try{
   const bLfo2=AC.createOscillator(),bLg2=AC.createGain();bLfo2.frequency.value=0.34;bLg2.gain.value=120;bLfo2.connect(bLg2);bLg2.connect(bf.frequency);
   breathGain=AC.createGain();breathGain.gain.value=0;
   bS.connect(bf);bf.connect(bf2);bf2.connect(bAmp);bAmp.connect(breathGain);breathGain.connect(monPan);
-  bS.start();bLfo.start();bLfo2.start();breathPan={pan:{value:0},lfo:bLfo,lfo2:bLfo2};
+  bS.start();bLfo.start();bLfo2.start();
+  BEDS.its=swapBed('its',[bAmp],breathGain,1.5);breathPan={pan:{value:0},lfo:bLfo,lfo2:bLfo2};
   /* your own breath, when the running catches up with you */
   const pS=AC.createBufferSource();pS.buffer=noiseBuf;pS.loop=true;pS.playbackRate.value=1.1;
   const pf=AC.createBiquadFilter();pf.type='bandpass';pf.frequency.value=1100;pf.Q.value=0.8;
@@ -5030,6 +5070,7 @@ function initAudio(){if(AC)return;try{
   pBreathGain=AC.createGain();pBreathGain.gain.value=0;
   pS.connect(pf);pf.connect(pA);pA.connect(pBreathGain);pBreathGain.connect(master);pS.start();pL.start();
   pBreathGain.lfo=pL;
+  BEDS.scared=swapBed('scared',[pA],pBreathGain,7);
  }catch(e){console.warn('Audio init failed',e);audioErr=String(e&&e.message||e);AC=null;}}
 function panNode(pan){if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));return p;}
   return AC.createGain();}
@@ -5152,6 +5193,29 @@ const SFX={
    /* silent: let it fade out, then stop its oscillators and forget it so nothing drifts */
    if(vol<=0.0001){const end=AC.currentTime+3;s.os.forEach(o=>{try{o.stop(end);}catch(err){}});delete S[id];}},
  win(){[392,494,587,784].forEach((f,i)=>tone({f,dur:3,vol:.08,a:.3,echo:.6,delay:i*.35}));}};
+/* the recordings step in front of the made-up sounds, one by one, as they arrive */
+if(SND){const H=n=>AC&&SND.has(n),W=(k,f)=>{const old=SFX[k];SFX[k]=function(...a){return f(...a)===false?old.apply(SFX,a):undefined;};},rnd=(a,b)=>a+Math.random()*(b-a);
+  W('pstep',(fl,v)=>{const n=fl===0?SND.pick('stone',4):SND.pick('wood',5);if(!H(n))return v>0?false:undefined;if(v<=0)return;SND.play(n,{vol:v*(fl===0?0.75:0.85),rate:rnd(.92,1.06),echo:.12});if(fl>0&&Math.random()<(fl===NF-1?0.2:0.09))SFX.boardCreak(v*0.8);});
+  W('boardCreak',v=>{const n=SND.pick('creak',5);if(!H(n))return false;SND.play(n,{vol:Math.min(.5,v*.5),rate:rnd(.75,1.05),pan:rnd(-.4,.4)});});
+  W('monStep',v=>{const n=SND.pick('bare',5);if(!H(n)||!monPan)return false;SND.play(n,{vol:v*2.6,rate:rnd(.62,.76),out:monPan});if(Math.random()<.3&&H('drag'))SND.play('drag',{vol:v*.7,rate:rnd(.8,1),out:monPan,delay:.1});if(Math.random()<.2)SND.play(SND.pick('creak',5),{vol:v*.7,rate:rnd(.6,.8),out:monPan,delay:.05});});
+  W('croak',()=>{const n=Math.random()<.6?'rasp':'inhale';if(!H(n)||!monPan)return false;SND.play(n,{vol:1.5,rate:rnd(.8,1),out:monPan});if(Math.random()<.5)SND.play(SND.pick('bone',3),{vol:.9,out:monPan,delay:rnd(.4,1.2)});});
+  W('click',()=>{if(!H('neck')||!monPan)return false;SND.play('neck',{vol:1.6,out:monPan});});
+  W('listen',()=>{if(!H('inhale')||!monPan)return false;SND.play('inhale',{vol:1.4,rate:.85,out:monPan});});
+  W('heart',v=>{if(!H('heart'))return false;SND.play('heart',{vol:Math.min(1.1,v*1.7),vary:.02});});
+  W('sting',()=>{const n=SND.pick('sting',3);if(!H(n))return false;SND.play(n,{vol:.75,vary:.03});});
+  W('spotted',()=>{if(!H('scream1')||!monPan)return false;SND.play('scream1',{vol:2.2,rate:rnd(.86,.98),out:monPan});SND.play('sting1',{vol:.6});SND.play('slam',{vol:.5,rate:.6});});
+  W('jumpscare',()=>{if(!H('face'))return false;SND.play('face',{vol:1.25,vary:.02});});
+  W('lost',()=>{if(!H('murmur')||!monPan)return false;SND.play('murmur',{vol:1.6,rate:.8,out:monPan});});
+  W('roar',()=>{if(!H('scream2'))return false;if(monPan)SND.play('scream2',{vol:2.4,rate:.8,out:monPan});SND.play('face',{vol:.8,rate:.72,vary:0});});
+  W('gulp',()=>{if(!H('bone1'))return false;SND.play('bone1',{vol:.9,rate:.7});SND.play('bone2',{vol:.9,rate:.6,delay:.16});SND.play('neck',{vol:1,rate:.7,delay:.3});SND.play('slam',{vol:.7,rate:.5,delay:.34});});
+  W('creak',p=>{const n=SND.pick('door',3);if(!H(n))return false;SND.play(n,{vol:.45,pan:p||0,rate:rnd(.8,1)});});
+  W('thunder',()=>{const n=SND.pick('thunder',2);if(!H(n))return false;SND.play(n,{vol:.85,rate:rnd(.8,1),wall:P.floor===0?300:2600});});
+  W('whisper',()=>{const n=Math.random()<.15?'sleep':Math.random()<.3?'murmur':SND.pick('whisper',3);if(!H(n))return false;const a=camYaw+Math.PI+rnd(-1.2,1.2),r=rnd(.5,1.6);SND.play(n,{vol:.55,rate:rnd(.8,.98),at:[camera.position.x+Math.sin(a)*r,camera.position.y,camera.position.z+Math.cos(a)*r],ref:1});});
+  W('house',()=>{const k=Math.random(),n=k<.55?SND.pick('creak',5):k<.7?SND.pick('door',3):k<.8?'knock':k<.9?'drag':'murmur';if(!H(n))return false;const a=rnd(0,6.28),r=rnd(6,14);
+    SND.play(n,{vol:n==='murmur'?.6:.9,rate:rnd(.6,.9),wall:rnd(500,1600),at:[camera.position.x+Math.sin(a)*r,camera.position.y+rnd(-2,4),camera.position.z+Math.cos(a)*r],echo:.5});});
+  const old=SFX.musicStem,B={};
+  SFX.musicStem=function(id,vol){const n=id==='C'?'strings':id==='A'?'hum':null;if(!AC||!n||!H(n))return id==='A'?undefined:old.call(SFX,id,vol);
+    if(id==='A')return;let b=B[id];if(!b){if(vol<=.0001)return;b=B[id]=SND.loop(n,master,0.0001);}b.vol(vol<=.0001?0.0001:.34,vol<=.0001?1.2:.5);};}
 /* the listener rides the camera; the thing's panner rides the thing */
 const _fw=new THREE.Vector3(),_up=new THREE.Vector3();
 function updateAudio3D(dt){
@@ -5173,6 +5237,9 @@ function updateAudio3D(dt){
   /* rain is loudest under the roof and a murmur in the cellar */
   if(rainGain){const f=P.floor,rg=state==='title'?0.012:(f===0?0.008:f===NF-1?0.05:f===1?0.022:0.03);
     rainGain.gain.setTargetAtTime(rg*(doorOpen&&f===1?2:1),t,0.5);rainLP.frequency.setTargetAtTime(f===0?900:(f===NF-1?7000:3500),t,0.5);}
+  if(SND&&BEDS.wind){BEDS.hush=Math.max(0,(BEDS.hush||0)-dt);BEDS.fear=Math.max(0,(BEDS.fear||0)-dt);const q=BEDS.hush>0?0.10:1,x=BEDS.q==null?1:BEDS.q;
+    if(q!==x){BEDS.q=q;const k=q<1?0.35:2.5;BEDS.wind.vol(0.10*q,k);BEDS.rain.vol(5.5*(q<1?.25:1),k);BEDS.drone.vol(0.16*q,k);}}
+  if(BEDS.its&&SND.has('its'))BEDS.its.rate(M.state==='chase'?1.5:0.95);if(BEDS.scared&&SND.has('scared'))BEDS.scared.rate(0.9+Math.min(0.5,dangerLevel*0.6));
   ambT-=dt;if(ambT<=0&&(state==='play'||state==='title')){ambT=9+Math.random()*16;SFX.house();}
 }
 
@@ -6893,12 +6960,12 @@ const ENG={carry:0,lures:0,close:0,hidT:0,ccArmed:false,ccCool:0,fly:null,bounti
 /* a bottle: a lathe of green glass with a faint glint so a beam can find it */
 const trinketGeo=(()=>{const p=[[0,0],[0.045,0],[0.05,0.02],[0.05,0.13],[0.03,0.17],[0.016,0.19],[0.016,0.25],[0.02,0.26],[0,0.26]]
   .map(([r,y])=>new THREE.Vector2(r,y));const g=new THREE.LatheGeometry(p,10);g.computeVertexNormals();return g;})();
-const trinketMat=std({color:0x3a7a55,roughness:0.15,metalness:0.2,emissive:0x2f9a66,emissiveIntensity:LOOK?0.18:1.1});
+const trinketMat=std({color:0x3a7a55,roughness:0.15,metalness:0.2,emissive:0x2f9a66,emissiveIntensity:LOOK?0.05:1.1});
 /* big enough to spot across a room, with a green glow that does not need your torch to find it */
 function makeTrinket(){const grp=new THREE.Group();
   /* the body itself is the trinket skin's (dressTrinket, below) */
-  const halo=glowSprite(0x8fe8b8,0.85);halo.position.y=0.12;halo.material.fog=false;grp.add(halo);
-  const core=glowSprite(0xd8ffe8,0.22);core.position.y=0.1;core.material.fog=false;grp.add(core);
+  const halo=glowSprite(LOOK?0x4a9a72:0x8fe8b8,LOOK?0.42:0.85);halo.position.y=0.12;halo.material.fog=false;grp.add(halo);
+  const core=glowSprite(LOOK?0x86b89c:0xd8ffe8,LOOK?0.12:0.22);core.position.y=0.1;core.material.fog=false;grp.add(core);
   grp.userData.halo=halo;grp.userData.core=core;grp.scale.setScalar(1.7);
   grp.position.set(0,-10,0);scene.add(grp);return grp;}
 const trinkets=[];
@@ -7283,7 +7350,7 @@ phantom.mute=true;phantom.g.visible=false;
 phantom.g.traverse(o=>{if(o.isMesh)o.castShadow=false;});
 const _dv=new THREE.Vector3(),_df=new THREE.Vector3();
 const dreadGap=()=>(55+Math.random()*55)*DF().every*(1-0.25*heat());
-function dreadReset(){DREAD.next=40+Math.random()*30;DREAD.houseT=25+Math.random()*20;DREAD.darkT=0;DREAD.shriekT=0;phantomGone(false);}
+function dreadReset(){DREAD.next=40+Math.random()*30;DREAD.houseT=25+Math.random()*20;DREAD.darkT=0;DREAD.shriekT=0;phantomGone(false);if(HAUNT)HAUNT.reset();}
 /* can a body stand at (x,z) on floor f, in plain sight from where you are? */
 function standable(f,x,z){const[cx,cz]=cellOf(x,z),n=nodes.get(nk(f,cx,cz));
   return !!n&&n.ramp==null&&losClear(f,P.x,P.z,x,z);}
@@ -7338,6 +7405,23 @@ function phantomTick(dt,t){
     if(look>0.96)DREAD.lookT+=dt;
     if(DREAD.lookT>0.45||near<4.5||DREAD.life>7||P.floor!==m.floor)phantomGone(DREAD.seen);}}
 
+/* ---- the ghost: haunt.js. With it, everything above is only what stands in when that file is missing ---- */
+let HAUNT=null;
+{const S0={bolt:0,after:0};
+ try{const mk=(await import('./haunt.js')).default;if(LOOK&&HUNTER&&SND){HUNTER.ghost(phantom);
+  HAUNT=mk({THREE,P,SND,body:phantom,dead:LOOK.U.uDead1.value,camera,FH,NF,CS,now:()=>performance.now()/1000,yaw:()=>camYaw,
+   clear:losClear,cellOf,open:(f,c,r)=>{const n=nodes.get(nk(f,c,r));return !!n&&n.ramp==null;},
+   wallBy(f,x,z){const[c,r]=cellOf(x,z);for(const[a,b,y]of[[1,0,Math.PI/2],[-1,0,-Math.PI/2],[0,1,0],[0,-1,Math.PI]])if(isSolid(f,c+a,r+b))return y;return null;},
+   MP:()=>!!MP,level:()=>DF().classic?0:1,every:()=>DF().every*(1-0.25*heat()),shows:()=>settings.scares,first:()=>FP(),calmLight:()=>settings.reduceFlash,
+   far:()=>embers.filter(e=>e.taken).length/Math.max(1,embers.length),
+   hunted:()=>M.goneT<=0&&(M.state==='chase'),near:()=>M.goneT>0||M.floor!==P.floor?99:distPM(),
+   busy:()=>state!=='play'||vaultOpen||settingsOpen,top:()=>FH-0.36,
+   dark(s){DREAD.darkT=s;},shake(v){if(!settings.calmCam)scareShakeT=Math.max(scareShakeT,v*0.6);},
+   strike(){flash=1;lightT=Math.max(lightT,6);window.__thunderAt=0;if(!(SND.play(SND.pick('thunder',2),{vol:.9,delay:.15})))SFX.thunder();},bolt:()=>lf,
+   hush(s){BEDS.hush=s;},after(){SFX.heart(0.5);BEDS.fear=6;},say(x){subtitle(x,3.5);},
+   smoke(v,t){HUNTER.uSm.value=v;HUNTER.uSt.value=t;},glow(v){HUNTER.uGl.value=v;},dim(v){LOOK.dim=v;}});}}
+ catch(e){console.warn('haunt.js unavailable',e);HAUNT=null;}}
+
 /* ---- the house ---- */
 function houseScare(){
   const pan=Math.random()<0.5?-0.85:0.85,k=Math.random();
@@ -7368,14 +7452,15 @@ function dreadTick(dt,t){
   if(DREAD.darkT>0)DREAD.darkT-=dt;
   if(DREAD.stingCool>0)DREAD.stingCool-=dt;
   const quiet=M.goneT>0||M.floor!==P.floor||(distPM()>18&&M.state!=='chase');
+  if(HAUNT)HAUNT.tick(dt,t);
   /* glimpses: only while the real one is far and not hunting you */
-  if(DREAD.ph)phantomTick(dt,t);
+  else if(DREAD.ph)phantomTick(dt,t);
   else{DREAD.next-=dt;
     if(DREAD.next<=0){DREAD.next=quiet&&!P.hiding&&M.state!=='chase'?dreadGap():8;
       /* JUMPSCARES off: no face, so no glimpses either */
       if(quiet&&!P.hiding&&M.state!=='chase'&&settings.scares)phantomStart();}}
   DREAD.houseT-=dt;
-  if(DREAD.houseT<=0){DREAD.houseT=(28+Math.random()*34)*DF().every;if(M.state!=='chase')houseScare();}
+  if(!HAUNT&&DREAD.houseT<=0){DREAD.houseT=(28+Math.random()*34)*DF().every;if(M.state!=='chase')houseScare();}
   if(M.goneT>0)return;
   /* the beam finds its face: a sting, the first time in a while */
   if(settings.scares&&DREAD.stingCool<=0&&M.state!=='chase'&&M.floor===P.floor&&FLASH.level>0.3){
@@ -7386,11 +7471,12 @@ function dreadTick(dt,t){
   /* while it hunts you, it shrieks as it comes */
   if(M.state==='chase'&&(!MP||!M.tgt||M.tgt===P)&&monPan){DREAD.shriekT-=dt;
     if(DREAD.shriekT<=0){DREAD.shriekT=2.8+Math.random()*3.4;const r=Math.random();
+      if(SND&&SND.has('scream2'))SND.play(r<.5?'rasp':r<.8?'scream3':'scream2',{vol:1.3,rate:.7+r*.25,out:monPan});else{
       voice({f:85+r*35,f2:48,dur:.8+r*.5,vol:.75,out:monPan,form:[900+r*500,2300+r*600],q:4});
-      noiseHit({dur:.6,vol:.2,type:'bandpass',f:2800,f2:1300,q:3,out:monPan});}}
+      noiseHit({dur:.6,vol:.2,type:'bandpass',f:2800,f2:1300,q:3,out:monPan});}}}
   else DREAD.shriekT=0.8;}
 /* a glimpse never outlives the night it belongs to */
-setInterval(()=>{if(state!=='play'&&DREAD.ph)phantomGone(false);},120);
+setInterval(()=>{if(state!=='play'){if(DREAD.ph)phantomGone(false);if(HAUNT)HAUNT.idle(0.12);}},120);
 
 /* ================= GAME FLOW ================= */
 /* ---- the difficulty picker (title, death and win screens; solo only) ---- */
@@ -7950,6 +8036,7 @@ function updateFX(dt,t){
   DRESS.tick(dt,t,lf,dk);
   moon.intensity=(0.03+lf*2.6)*(under?0.08:1)*dk;
   hemi.intensity=(1.7+lf*(under?0.3:2.5))*(DARK.t>0?0.55:1)*HEMI_K;
+  if(LOOK){const w=LOOK.U.uDead0.value,on=(state==='play'||state==='caught')&&M.goneT<=0?0.93:0;w.set(M.x,M.y+1.2,M.z,w.w+(on-w.w)*Math.min(1,dt*2));}
   if(LOOK)LOOK.tick(t,dk,lf);
   const sameFloor=M.floor===P.floor;
   const danger=(state==='play'&&M.goneT<=0)?Math.max(0,Math.min(1,(1-distPM()/13)*(M.state==='chase'?1.35:0.65)))*(sameFloor?1:0.22):0;
@@ -7989,10 +8076,11 @@ function updateFX(dt,t){
     const bt=(sameFloor?1:0.4)*(M.state==='chase'?1.1:0.55)*((state==='play'||state==='caught')&&M.goneT<=0?1:0)*(0.25+near*0.75);
     breathGain.gain.value+=(bt-breathGain.gain.value)*Math.min(1,dt*3);
     breathPan.lfo.frequency.value=breathPan.lfo2.frequency.value=M.state==='chase'?0.95:0.34;}
-  if(pBreathGain&&AC){const tired=(state==='play')?Math.max(P.dashing&&P.moving?0.6:0,Math.max(0,(40-P.ess)/40)):0;
+  if(pBreathGain&&AC){const tired=(state==='play')?Math.max(P.dashing&&P.moving?0.6:0,Math.max(0,(40-P.ess)/40),SND&&!P.hiding?Math.min(0.75,dangerLevel*1.5):0,SND&&P.hiding?0.22:0,Math.min(0.8,(BEDS.fear||0)*0.2)):0;
     pBreathGain.gain.value+=(tired*0.05-pBreathGain.gain.value)*Math.min(1,dt*2);
     pBreathGain.lfo.frequency.value=0.5+tired*0.7;}
-  CANDLE_U.uT.value=t;CANDLE_U.uDark.value=dk;CANDLE_U.uMon.value.set(M.x,M.y,M.z);CANDLE_U.uMonOn.value=(state==='play'||state==='caught')&&M.goneT<=0?1:0;
+  CANDLE_U.uT.value=t;CANDLE_U.uDark.value=dk*(LOOK?1-LOOK.dim:1);CANDLE_U.uMon.value.set(M.x,M.y,M.z);CANDLE_U.uMonOn.value=(state==='play'||state==='caught')&&M.goneT<=0?1:0;
+  if(LOOK)CANDLE_U.uMon2.value.copy(LOOK.U.uDead1.value);
   CANDLE_U.uScale.value=renderer.getDrawingBufferSize(_v2).y/(2*Math.tan(camera.fov*Math.PI/360));
   if(window.__clock){const c=window.__clock;c.pend.position.x=Math.sin(t*Math.PI)*0.06;}
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.ttl-=dt;
@@ -8102,8 +8190,10 @@ function updateFlashlight(dt,t){
   if(FP()||state==='title'||vaultOpen||state==='caught'){
     FLASH.pos.copy(camera.position).addScaledVector(new THREE.Vector3(-_ld.z,0,_ld.x).normalize(),0.16);FLASH.pos.y-=0.14;
   }else{FLASH.pos.set(P.x,P.y+1.25,P.z);_ld.set(Math.sin(camYaw),-0.18,Math.cos(camYaw)).normalize();}
+  /* when she is on you, so is your light: on her face, not past it */
+  const fc=HAUNT&&HAUNT.face;if(fc)_ld.copy(fc).sub(FLASH.pos).normalize();
   /* the beam lags your head a little, like a torch in a hand */
-  FLASH.dir.lerp(_ld,Math.min(1,dt*(P.dashing?8:13))).normalize();
+  FLASH.dir.lerp(_ld,Math.min(1,dt*(fc?30:P.dashing?8:13))).normalize();
   FLASH.dir.x+=Math.sin(t*1.3)*0.004;FLASH.dir.y+=Math.sin(t*1.7)*0.003;FLASH.dir.normalize();
   L.position.copy(FLASH.pos);L.target.position.copy(FLASH.pos).addScaledVector(FLASH.dir,6);
   /* flicker when it is close, when it hunts, in the jumpscare, in the dark */
@@ -8114,16 +8204,18 @@ function updateFlashlight(dt,t){
     else if(dangerLevel>0.35&&Math.random()<dt*dangerLevel*(M.state==='chase'?7:2.5))flickT=0.05+Math.random()*0.18;}
   if(scareShakeT>0.3)fl=settings.reduceFlash?0.5:(Math.random()<0.6?0.08:1);
   if(DARK.t>0)fl*=0.55;
+  /* taken: one beat of nothing, and then its face */
+  if(state==='caught'&&LOOK&&caughtT<0.42)fl=0.01;
   /* the house's dead-torch scare: stutters out and back (a smooth fade with reduced flashing) */
   if(DREAD.darkT>0)fl*=settings.reduceFlash?Math.max(0.02,Math.abs(DREAD.darkT-0.85)/0.85):(DREAD.darkT>1.45||DREAD.darkT<0.2?(Math.random()<0.5?0.05:0.6):0.02);
   const tint=_tint.set(myChar().t).lerp(_white,0.82);
   L.color.copy(tint);
   /* like an eye or a camera: what is close and bright in the beam does not burn out to white */
   if(LOOK){let ir=Math.min(1,0.5+_bnc/9);
-    if(M.goneT<=0&&M.floor===P.floor){const x=M.x-FLASH.pos.x,y=M.y+1.5-FLASH.pos.y,z=M.z-FLASH.pos.z,d=Math.hypot(x,y,z)||1,c=(x*FLASH.dir.x+y*FLASH.dir.y+z*FLASH.dir.z)/d;
-      if(d<8){const w=Math.max(0,Math.min(1,(c-0.80)/0.12));ir=Math.min(ir,1-w*(1-Math.max(0.14,Math.pow(d/8,1.35))));}}
+    const G=HAUNT&&HAUNT.G.vis?HAUNT.G:null;for(const B of[M.goneT<=0&&M.floor===P.floor?M:null,G]){if(!B)continue;const x=B.x-FLASH.pos.x,y=B.y+1.5-FLASH.pos.y,z=B.z-FLASH.pos.z,d=Math.hypot(x,y,z)||1,c=(x*FLASH.dir.x+y*FLASH.dir.y+z*FLASH.dir.z)/d;
+      if(d<8){const w=Math.max(0,Math.min(1,(c-0.80)/0.12));ir=Math.min(ir,1-w*(1-Math.max(fc?0.035:0.05,Math.pow(d/8,1.5)*0.7)));}}
     _iris+=(ir-_iris)*Math.min(1,dt*(ir<_iris?12:3));}
-  L.intensity=(LOOK?78*_iris:40)*FLASH.level*fl;if(LOOK){L.visible=true;L.shadow.autoUpdate=L.intensity>0.05;}else L.visible=L.intensity>0.05;   /* switching a light off would make every surface rebuild its shader */
+  L.intensity=(LOOK?150*_iris:40)*FLASH.level*fl;if(LOOK){L.visible=true;L.shadow.autoUpdate=L.intensity>0.05;}else L.visible=L.intensity>0.05;   /* switching a light off would make every surface rebuild its shader */
   FLASH.cone.visible=false;
   FLASH.cone.position.copy(FLASH.pos);FLASH.cone.lookAt(_hd.copy(FLASH.pos).add(FLASH.dir));
   FLASH.cone.material.uniforms.uA.value=0.022*FLASH.level*fl;
@@ -8131,14 +8223,14 @@ function updateFlashlight(dt,t){
   if(PROPS&&PROPS.roots.length)PROPS.cull(camera.position.x,camera.position.y-1.4,camera.position.z,FH);
   /* the pool of candle / fire / ember lights follows the camera */
   const cf=(state==='title'||vaultOpen)?0:P.floor;
-  updateLightPool(dt,t,camera.position.x,camera.position.y,camera.position.z,cf,DARK.t>0?0.12:1);
+  updateLightPool(dt,t,camera.position.x,camera.position.y,camera.position.z,cf,(DARK.t>0?0.12:1)*(LOOK?1-LOOK.dim*0.97:1));
   /* your own faint glow — enough to see your feet by */
   if(ghost&&ghost.light){const fp=FP()&&state!=='title'&&!vaultOpen;
     if(fp&&LOOK){/* what the torch lights throws light back into the room */
       const d=FLASH.pos,v=FLASH.dir;let k=0.4;for(;k<13;k+=0.35){const x=d.x+v.x*k,y=d.y+v.y*k,z=d.z+v.z*k;if(y<P.floor*FH+0.05||y>P.floor*FH+5.1||isSolid(P.floor,Math.floor(x/CS),Math.floor(z/CS)))break;}
       _bnc+=(k-_bnc)*Math.min(1,dt*9);const b=Math.max(0.2,_bnc-0.7-_bnc*0.12);
       ghost.light.position.set(d.x+v.x*b,d.y+v.y*b+0.25,d.z+v.z*b);ghost.light.color.copy(FLASH.light.color).lerp(_warmB,0.45);
-      ghost.light.intensity=L.intensity*0.062/(1+_bnc*0.10)+(P.hiding?0.05:0.02);ghost.light.distance=11;}
+      ghost.light.intensity=L.intensity*0.062/(1+_bnc*0.10)+(P.hiding?0.05:0.02)+(HAUNT&&HAUNT.lamp||0);ghost.light.distance=11;}
     else if(fp){ghost.light.position.set(P.x,P.y+1.4,P.z);ghost.light.color.set(myChar().t).lerp(_white,0.7);
       ghost.light.intensity=(P.hiding?0.15:P.veiling?0.5:1.3);ghost.light.distance=6;}
     else if(state==='play'||state==='caught'){ghost.light.color.set(myChar().t);ghost.light.distance=10;}}
@@ -10163,7 +10255,7 @@ if(DEBUG)window.__hm={get P(){return P;},get M(){return M;},get state(){return s
   get MP(){return MP;},embers,stairs,nodes,adj,findPath,nk,NF,CS,FH,PATROL,maps,entAt,TOTAL_EMBERS,startGame,warpTo,openDoor,camera,scene,get REMOTE(){return typeof REMOTE!=='undefined'?REMOTE:null;},
   get PUP(){return typeof PUP!=='undefined'?PUP:null;},
   get graceT(){return graceT;},setGrace(v){graceT=v;},updateHunters,respawn,triggerJumpscare,doDeath,settings,keys,setDiff(d){runDiff=d;}};
-if(DEBUG)Object.assign(window.__hm,{PER_FLOOR,STAIRHOLD,emberPools,REACH,FURN_CELLS,shards,localHunters,hideSpots0,get catchM(){return catchM;},HOUSE,ENG,trinkets,tryThrow,setYaw:v=>{camYaw=v;},DREAD,phantom,phantomStart,houseScare,DAILY,dailyDefs,btyToday,dailyAdd,openBty,doWin,doDeath,getSave:()=>save,setGot:v=>{got=v;},dressAllTrinkets,TSKINS,thrown});
+if(DEBUG)Object.assign(window.__hm,{get HAUNT(){return HAUNT;},get SND(){return SND;},PER_FLOOR,STAIRHOLD,emberPools,REACH,FURN_CELLS,shards,localHunters,hideSpots0,get catchM(){return catchM;},HOUSE,ENG,trinkets,tryThrow,setYaw:v=>{camYaw=v;},DREAD,phantom,phantomStart,houseScare,DAILY,dailyDefs,btyToday,dailyAdd,openBty,doWin,doDeath,getSave:()=>save,setGot:v=>{got=v;},dressAllTrinkets,TSKINS,thrown});
 window.__HM_BOOTED=true;
 /* arrived from freshNight: the short NIGHT FALLS screen instead of the whole title screen */
 if(!MP&&!WATCH&&QS.get('next')==='1'){showOv(nextOv);

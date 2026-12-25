@@ -16,6 +16,15 @@
    ========================================================= */
 export const NEWS = [
   {
+    id: '2026-12-25-v3-ghost',
+    date: '2026-12-25',
+    tag: 'NEW',
+    title: 'There is a ghost in the house',
+    body: 'Someone else walks these floors now. She is not the hunter and she cannot take you, but she will find you: at the end of a hall, behind you, in the lightning, on the ceiling. If you hear crying, think twice before you follow it.\n\n' +
+      'The house is much darker, so your torch matters, and candles die when something is near. Every sound is new and made from real recordings. Wear headphones.\n\n' +
+      'It is properly frightening. If that is too much, turn off JUMPSCARES in the settings and she will never show herself, or play on EASY, where she keeps her distance. The rules, co-op and leaderboard have not changed.'
+  },
+  {
     id: '2026-12-25-v3-real-look',
     date: '2026-12-25',
     tag: 'NEW',

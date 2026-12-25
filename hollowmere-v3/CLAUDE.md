@@ -62,3 +62,10 @@ Everything here is optional at run time: if `look.js`, `props.js`, `hunter.js` o
 - `govern()` lowers the drawing size, then the camera quality, when frames stay slow. `?pin=1` turns it off for tests.
 - Never switch lights off with `visible`; set the intensity to 0. Changing the number of lights rebuilds every shader and the game stutters.
 - Sources and licences are in `CREDITS.md`.
+
+## The ghost and the sound (looks and sound only)
+- `sound.js` + `assets/a/*.mp3`: real recordings. `SFX.*` keeps its old names and callers; the block after `SFX` swaps each one for a recording once that file has arrived, and the made-up sound plays until then. Wind, rain, breath and drone are `BEDS`.
+- `haunt.js`: the ghost, a second body (`HUNTER.ghost(phantom)`), not a hunter. She can't touch, reveal, slow or kill anyone, and nothing about her goes to the network. Scenes are generators in `S`; the director in `H.tick` picks them (quiet first, no repeats, never while the hunter hunts or is near). Test one with `?debug=1` and `__hm.HAUNT.play('closer')`.
+- JUMPSCARES off: she is never shown, only sounds and failing lights. Easy and co-op: she keeps her distance (no lunge). PHOTOSENSITIVITY reduced: no lightning scene.
+- `LOOK.U.uDead0` (hunter) and `uDead1` (ghost) put out the candlelight around them. `LOOK.cand` is how strong candlelight is; the house is meant to be dark enough to need the torch.
+- Without `look.js`, `hunter.js` or `sound.js` the older glimpses and `houseScare` run instead.
