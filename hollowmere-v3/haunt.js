@@ -70,7 +70,7 @@ export default function makeHaunt(X){
   const calm=()=>X.MP()||X.level()<1;            /* co-op and the easiest night: she never comes right up to you */
   /* she is on you, and then there is nothing there */
   function*lunge(cry){if(calm()){X.dark(0.9);gone(99);yield*wait(0.5);snd('giggle',{vol:.7,at:ear(Math.PI,1.2)});return;}
-    G.p='rush';G.k=0.6;H.face=fv;const d0=Math.min(2.4,Math.max(1.4,dist())),e=0.25,C=X.camera.position;
+    G.p='rush';G.k=0.6;H.face=fv;H.glow=0.2;const d0=Math.min(2.4,Math.max(1.4,dist())),e=0.25,C=X.camera.position;
     X.shake(0.5);snd('face',{vol:1.15,vary:.02});snd(cry||'scream2',{vol:.9});let q=0,ox=0,oz=0,oy=G.y;
     while(q<0.72){q+=dt;const k=Math.min(1,q/0.2),d=lerp(d0,e,k*k),b=X.yaw(),fx=Math.sin(b),fz=Math.cos(b);G.yaw=b+Math.PI;
       /* it is her face that has to meet yours, wherever the pose has put it */
