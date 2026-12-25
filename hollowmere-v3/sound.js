@@ -9,9 +9,10 @@
 export default function makeSound(){
   const S={buf:new Map(),ac:null,want:[],left:0,last:{}},base='assets/a/';
   const N=(p,n)=>Array.from({length:n},(_,i)=>p+(i+1));
-  const FIRST=['drone','wind','rain','face','heart',...N('stone',4),...N('wood',5),...N('bare',5),'scream1','its','scared'];
+  const FIRST=['title','ui','bed1','bed0','drone','wind','rain','face','heart',...N('stone',4),...N('wood',5),...N('bare',5),'scream1','its','scared'];
   const REST=[...N('creak',5),...N('door',3),'slam','knock','bang','runabove','drag','rasp','inhale',...N('whisper',3),'sleep','murmur','sing','hum','lullaby','laugh1','laugh2','giggle',
-    'sob1','sob2','scream2','scream3','distant',...N('sting',3),'riser','strings','closer',...N('bone',3),'neck','tick','chime','blow','match','musicbox','thunder1','thunder2'];
+    'sob1','sob2','scream2','scream3','distant',...N('sting',3),'riser','strings','closer',...N('bone',3),'neck','tick','chime','blow','match','musicbox','thunder1','thunder2',
+    'bed2','bed3','voices','dread','child1','child2','wail','gasp','toll','piano1','piano2','gate','scrape','chains','growl','rats','crows','torchdie','torchon','ember','memory','unseal','dawn','glass'];
   /* recordings that came out quiet, brought level with the rest */
   const TRIM={neck:2.6,bone1:1.8,bone2:2.2,bone3:1.8,creak2:1.3,creak4:1.6,creak5:1.8,drag:2,match:2,stone1:1.6,stone2:1.9,stone3:1.6,stone4:1.9,blow:1.3,scared:1.3};
   S.has=n=>S.buf.has(n);
@@ -20,7 +21,10 @@ export default function makeSound(){
   S.fetch=async function(){const q=[...FIRST,...REST];S.left=q.length;const one=async()=>{while(q.length){const n=q.shift();
       try{const r=await fetch(base+n+'.mp3');if(!r.ok)throw 0;const b=await r.arrayBuffer();if(S.ac)await open(n,b);else raw.set(n,b);}catch(e){}S.left--;}};
     await Promise.all([one(),one(),one(),one()]);};
-  const open=(n,b)=>new Promise(ok=>{try{S.ac.decodeAudioData(b,x=>{S.buf.set(n,x);S.want=S.want.filter(w=>{if(w[0]!==n)return true;w[1]();return false;});ok();},()=>ok());}catch(e){ok();}});
+  /* kept at the rate they were made at (the low, slow beds at half), not blown up to the speaker's: a third to a half less memory */
+  const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext,DC={},LOW=/^(bed|title|voices|dread|drone|wind|toll|unseal)/;
+  const dec=n=>{const r=LOW.test(n)?16000:32000;if(!(r in DC)){try{DC[r]=new OC(1,1,r);}catch(e){DC[r]=S.ac;}}return DC[r];};
+  const open=(n,b)=>new Promise(ok=>{try{dec(n).decodeAudioData(b,x=>{S.buf.set(n,x);S.want=S.want.filter(w=>{if(w[0]!==n)return true;w[1]();return false;});ok();},()=>ok());}catch(e){ok();}});
   S.wake=async function(ac,master,echo){if(S.ac===ac)return;S.ac=ac;S.master=master;S.echo=echo;for(const[n,b]of raw){raw.delete(n);await open(n,b);}};
   S.when=(n,f)=>{if(S.buf.has(n))f();else S.want.push([n,f]);};
   /* one of a family, never the same twice running */

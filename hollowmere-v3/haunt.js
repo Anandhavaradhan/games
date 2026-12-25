@@ -71,7 +71,7 @@ export default function makeHaunt(X){
   /* she is on you, and then there is nothing there */
   function*lunge(cry){if(calm()){X.dark(0.9);gone(99);yield*wait(0.5);snd('giggle',{vol:.7,at:ear(Math.PI,1.2)});return;}
     G.p='rush';G.k=0.6;H.face=fv;H.glow=0.2;const d0=Math.min(2.4,Math.max(1.4,dist())),e=0.25,C=X.camera.position;
-    X.shake(0.5);snd('face',{vol:1.15,vary:.02});snd(cry||'scream2',{vol:.9});let q=0,ox=0,oz=0,oy=G.y;
+    X.shake(0.5);snd('face',{vol:1.25,vary:.02});snd(cry||'scream2',{vol:.9});let q=0,ox=0,oz=0,oy=G.y;
     while(q<0.72){q+=dt;const k=Math.min(1,q/0.2),d=lerp(d0,e,k*k),b=X.yaw(),fx=Math.sin(b),fz=Math.cos(b);G.yaw=b+Math.PI;
       /* it is her face that has to meet yours, wherever the pose has put it */
       G.x=C.x+fx*d+ox;G.z=C.z+fz*d+oz;G.y=oy+Math.sin(q*50)*0.012;yield;
@@ -105,7 +105,7 @@ export default function makeHaunt(X){
     behind:{fig:1,min:0,ok:()=>X.first()&&cells(1.4,3.4,2.6,Math.PI).length,*run(){X.hush(6);yield*wait(1.2);snd('scared',{vol:.5,dur:2.2,rate:.7,at:ear(Math.PI,.8),fadeIn:.4});snd(pick('whisper',3),{vol:.8,at:ear(Math.PI+0.5,.6),delay:1});
       const c=cells(1.4,3.4,2.4,Math.PI)[0];if(!c)return;show(c.x,c.z,facing(c.x,c.z),'stand',{tilt:0.5});
       if(!(yield*until(()=>looking()>0.72,7))){gone(99);snd('giggle',{vol:.5,at:at()});return;}
-      G.yaw=facing(G.x,G.z);X.shake(0.25);snd('sting1',{vol:.8});yield*wait(0.12);G.p='look';G.k=0.3;snd('inhale',{vol:1.2,at:at()});yield*wait(0.42);
+      G.yaw=facing(G.x,G.z);X.shake(0.25);snd('sting1',{vol:.8});snd('gasp',{vol:.9,at:at()});yield*wait(0.12);G.p='look';G.k=0.3;snd('inhale',{vol:1.2,at:at()});yield*wait(0.42);
       if(Math.random()<0.45)yield*lunge('scream3');else{gone(3.2);snd('whisper2',{vol:.8,at:at()});X.after(.3);}}},
     /* only the lightning shows her */
     storm:{fig:1,min:0,ok:()=>!X.calmLight()&&P.floor>0&&cells(5,12,0,0.5).length>2,*run(){const l=cells(5,12,0,0.5).sort((a,b)=>b.d-a.d);G.vis=false;
@@ -139,12 +139,17 @@ export default function makeHaunt(X){
     follow:{min:0,ok:()=>true,*run(){let q=0,d=0,px=P.x,pz=P.z,lag=[],n=0;while(q<14){q+=dt;d+=Math.hypot(P.x-px,P.z-pz);px=P.x;pz=P.z;if(d>0.95){d=0;lag.push(0.42);}
         for(let i=lag.length;i--;){lag[i]-=dt;if(lag[i]<=0){lag.splice(i,1);n++;snd(pick('bare',5),{vol:.55+Math.min(.5,n*.03),rate:.8,at:ear(Math.PI,Math.max(1.3,3.6-n*.1)).map((v,k)=>k===1?base():v)});}}yield;}
       if(n>5){yield*wait(.8);snd(pick('bare',5),{vol:1,rate:.75,at:ear(Math.PI,1)});snd('inhale',{vol:.7,at:ear(Math.PI,.7),delay:.35});}}},
-    lure:{min:0,ok:()=>cells(8,16,0,Math.PI,1).length,*run(){const c=any(cells(8,16,0,Math.PI,1));const n=any(['musicbox','lullaby','hum','sing','murmur']);G.vis=false;const s=keep(snd(n,{vol:n==='musicbox'?1.4:1.9,at:[c.x,base()+1.3,c.z],ref:2.6,roll:.9,echo:.6,fadeIn:1.5,rate:rnd(.84,.95),wall:3200}));
-      let q=0;const L=n==='murmur'?6:14;while(q<L&&Math.hypot(P.x-c.x,P.z-c.z)>4)q+=dt,yield;if(s)s.stop(.12);if(q<L){X.hush(5);yield*wait(1.4);snd(Math.random()<.5?'slam':'laugh2',{vol:.9,at:ear(Math.PI,3)});X.shake(.15);}}},
+    lure:{min:0,ok:()=>cells(8,16,0,Math.PI,1).length,*run(){const c=any(cells(8,16,0,Math.PI,1));const n=any(['musicbox','lullaby','hum','sing','murmur','child1']);G.vis=false;const s=keep(snd(n,{vol:n==='musicbox'?1.4:1.9,at:[c.x,base()+1.3,c.z],ref:2.6,roll:.9,echo:.6,fadeIn:1.5,rate:rnd(.84,.95),wall:3200}));
+      let q=0;const L=n==='murmur'||n==='child1'?6:14;while(q<L&&Math.hypot(P.x-c.x,P.z-c.z)>4)q+=dt,yield;if(s)s.stop(.12);if(q<L){X.hush(5);yield*wait(1.4);snd(Math.random()<.5?'slam':'laugh2',{vol:.9,at:ear(Math.PI,3)});X.shake(.15);}}},
     knock:{min:0,ok:()=>true,*run(){const a=rnd(0,TAU),e=[P.x+Math.sin(a)*4,base()+1.3,P.z+Math.cos(a)*4];X.hush(5);snd('knock',{vol:1.1,at:e,wall:2200});yield*wait(3);snd('bang',{vol:1.2,at:[P.x-Math.sin(a)*2.5,base()+1.3,P.z-Math.cos(a)*2.5],wall:2600});X.shake(.2);}},
     above:{min:0,ok:()=>P.floor<X.NF-1,*run(){const a=rnd(0,TAU);const s=snd('runabove',{vol:1.6,at:[P.x+Math.sin(a)*5,base()+X.FH,P.z+Math.cos(a)*5],wall:700,ref:3});let q=0;while(q<2.4){q+=dt;if(s)s.move(P.x+Math.sin(a)*(5-q*4),base()+X.FH,P.z+Math.cos(a)*(5-q*4));yield;}snd(pick('creak',5),{vol:1,rate:.7,at:[P.x,base()+X.FH-1,P.z]});}},
     slam:{min:0,ok:()=>true,*run(){snd(pick('door',3),{vol:.9,rate:.8,at:ear(rnd(2.2,4),7),echo:.5});yield*wait(rnd(2.2,3.4));snd('slam',{vol:1.3,at:ear(rnd(2.2,4),6),echo:.6});X.shake(.18);X.after(.25);}},
     voice:{min:0,ok:()=>true,*run(){X.hush(5);yield*wait(1);const n=any(['sleep','whisper1','whisper3','murmur']);snd(n,{vol:.95,rate:.85,at:ear(Math.random()<.5?1.6:-1.6,.45)});X.say(any(['\u2026don\u2019t fall asleep\u2026','\u2026she is behind the door\u2026','\u2026you came back\u2026','\u2026it can hear you breathing\u2026','\u2026we never left either\u2026']));yield*wait(2);}},
+    child:{min:0,ok:()=>true,*run(){X.hush(5);const a=rnd(0,TAU);snd('child1',{vol:1.5,at:ear(a,8),wall:2600,echo:.6,ref:2.4});yield*wait(rnd(4.5,6));X.hush(4);snd('child2',{vol:1.2,at:ear(a+rnd(2,4),1.1)});X.say('\u2026mommy?\u2026');yield*wait(2.5);}},
+    wail:{min:1,ok:()=>true,*run(){const a=rnd(0,TAU),s=keep(snd('wail',{vol:1.7,at:ear(a,12),echo:.7,ref:2.6,wall:3200}));let q=0;while(q<5){q+=dt;if(s){const e=ear(a+q*.35,12-q*1.7);s.move(e[0],e[1],e[2]);}yield;}X.after(.3);}},
+    toll:{min:0,ok:()=>P.floor>0,*run(){for(let i=0;i<3;i++){snd('toll',{vol:1.1-.15*i,vary:0,wall:1800,echo:.4});yield*wait(3.1);}X.hush(4);yield*wait(1.6);snd('gasp',{vol:1,at:ear(Math.PI,.6)});}},
+    piano:{min:0,ok:()=>P.floor>0,*run(){const a=rnd(0,TAU);snd('piano1',{vol:1.5,at:ear(a,9),ref:2.6,wall:2400,echo:.5});yield*wait(3.4);X.hush(4);yield*wait(1);snd('piano2',{vol:1.6,at:ear(a,6),ref:2.6,wall:3200,echo:.5});}},
+    scrape:{min:0,ok:()=>true,*run(){const a=rnd(0,TAU),s=snd('scrape',{vol:1.2,at:ear(a,3),wall:3000,echo:.4});let q=0;while(q<3){q+=dt;if(s){const e=ear(a+q*.7,3);s.move(e[0],e[1],e[2]);}yield;}}},
     cry:{min:1,ok:()=>true,*run(){snd('distant',{vol:1,at:ear(rnd(0,TAU),12),wall:1500,echo:.8,rate:.85});yield*wait(2);}},
     laugh:{min:1,ok:()=>true,*run(){const a=rnd(0,TAU);snd(any(['giggle','laugh1','laugh2']),{vol:.9,at:ear(a,9),echo:.7,wall:3000});yield*wait(rnd(4,6));snd('giggle',{vol:.7,at:ear(a+Math.PI,3),echo:.3});}},
     dead:{min:0,ok:()=>true,*run(){X.dark(2.2);yield*wait(.5);snd('rasp',{vol:.9,at:ear(1.2,.8)});yield*wait(1.3);snd('neck',{vol:.8,at:ear(-1.2,.7)});}}

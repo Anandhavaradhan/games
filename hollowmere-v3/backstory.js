@@ -919,7 +919,7 @@ function decodeVoice(ac){
   return fetchVoice().then(b=>b&&new Promise((res,rej)=>ac.decodeAudioData(b.slice(0),res,rej)))
     .then(buf=>{if(buf)voiceDecoded.set(ac,buf);return buf;}).catch(e=>{console.warn('Story voice failed to decode:',e);return null;});
 }
-function makeSound(ac,out,S,SC){
+function makeSound(ac,out,S,SC,rec){
   if(!ac||!out)return null;
   /* main carries everything; bus (the score and effects) dips under the narrator */
   const main=ac.createGain();main.gain.value=0;main.connect(out);
@@ -1032,6 +1032,14 @@ function makeSound(ac,out,S,SC){
   /* 7. the title: a cold chord, two last heartbeats */
   pad(T(6,0.3),7.3,[220,261.6,329.6,392,523.3],0.03,'triangle',1600);
   beat(T(6,2.9),0.45);beat(T(6,3.85),0.35);noiseHit(T(6,2.9),3.5,80,0.5,0.15);
+  /* the game's real recordings, laid under the drawn ones (sound.js; kept low where the voice speaks) */
+  if(rec)[[0,.1,'bed3',.16,{dur:26,fadeIn:2}],[0,.6,'crows',.30],[0,3.2,'thunder2',.8],[0,8.4,'thunder1',.7],[0,10.6,'gate',.35],[0,2,'title',.13,{dur:12,fadeIn:3}],
+    [1,.2,'bed1',.16,{dur:12,fadeIn:1}],[1,3.1,'creak1',.35],[1,5.2,'murmur',.20],[1,6.8,'creak3',.35],[1,8.3,'gasp',.7],[1,9.7,'blow',.6],[1,10.3,'whisper3',.6],
+    [2,.1,'bed0',.22,{dur:12.6,fadeIn:.5}],[2,3.6,'chains',.30],[2,8.2,'wail',.5],[2,10.4,'slam',.9],[2,10.5,'toll',.7],
+    [3,.1,'dread',.22,{dur:10.2,fadeIn:2}],[3,2.4,'growl',.35],[3,5.8,'rasp',.55],[3,8.3,'growl',.6],[3,8.7,'inhale',.7],[3,10.38,'face',.95],
+    [4,.2,'bed2',.18,{dur:11,fadeIn:1}],[4,5.6,'child1',.45],[4,9.6,'giggle',.35],
+    [5,.2,'voices',.12,{dur:11,fadeIn:1}],[5,5.3,'gate',.5],[5,7.6,'slam',1],[5,9.2,'scream3',.45],
+    [6,.3,'toll',.6],[6,3.2,'whisper1',.35]].forEach(([i,at,n,vol,o])=>{const d=T(i,at)-ac.currentTime;if(d>=0||o)rec.play(n,Object.assign({vol,delay:Math.max(0,d),out:bus,vary:0,echo:.15},o));});
   return {t0,stop(){
     stopped=true;
     const n=ac.currentTime;main.gain.cancelScheduledValues(n);main.gain.setValueAtTime(main.gain.value,n);main.gain.linearRampToValueAtTime(0,n+0.5);
@@ -1070,7 +1078,7 @@ function start(opt){
   size();addEventListener('resize',size);
   requestAnimationFrame(()=>ov.classList.add('on'));
 
-  const snd=(()=>{try{return opt.ac&&opt.ac.state!=='closed'?makeSound(opt.ac,opt.out,starts,SC):null;}catch(e){console.warn('Story sound failed:',e);return null;}})();
+  const snd=(()=>{try{return opt.ac&&opt.ac.state!=='closed'?makeSound(opt.ac,opt.out,starts,SC,opt.rec):null;}catch(e){console.warn('Story sound failed:',e);return null;}})();
   const useAudioClock=snd&&opt.ac.state==='running';
   const p0=performance.now();
   const now=opt.time||(()=>useAudioClock?opt.ac.currentTime-snd.t0:(performance.now()-p0)/1000);   /* opt.time: for recording */
