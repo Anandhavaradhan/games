@@ -19,6 +19,7 @@
     "appId": "io.github.anandhavaradhan.games",
     "productName": "Anandh Games",
     "compression": "maximum",
+    "afterPack": "./after-pack.js",
     "electronLanguages": [
       "en-US"
     ],
