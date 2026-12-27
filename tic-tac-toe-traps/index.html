@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tic-tac-toe trap practice</title>
+<meta name="claude:search" content="A tic-tac-toe practice game where you play X from the corner opening against a computer O that tries every reply. Each move is checked, with hints, take-backs and a tracker showing which of the eight replies you have beaten. Big board, coral X and blue O, with a pen layer for notes.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12142a);--ink:light-dark(#191c3a,#eef0ff);--soft:light-dark(#5b5f80,#a9add0);--card:light-dark(#f3f4fb,#1c1f3d);--line:light-dark(#191c3a,#d9dcff);--x:#ff5a4e;--o:#2f9bff;--hi:#ffd23f;--bad:#e0115f;--ok:#1d9e75;--band:#191c3a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Fredoka,system-ui,sans-serif;line-height:1.05;margin:0;font-weight:600}
+button{font:inherit;min-height:44px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{background:var(--band);color:#fff;padding:18px 0 22px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.top h1{font-size:clamp(28px,5vw,44px)}
+.top p{margin:6px 0 0;color:#c4c8ef;max-width:64ch}
+</style>
+<header class="top"><div class="wrap"><h1>Tic-tac-toe trap practice</h1><p>You are X. O's first move is completely random; after that O plays like a master and never misses a threat. If its random first move was a mistake, find the forced win. Every move you make is checked.</p></div></header>
+
+<style>
+.play{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;padding:20px 0 30px;align-items:start}
+@media(max-width:780px){.play{grid-template-columns:minmax(0,1fr)}}
+.board{display:grid;grid-template-columns:repeat(3,1fr);aspect-ratio:1;max-width:520px;width:100%;margin:0 auto;background:var(--line);gap:6px;border-radius:18px;overflow:hidden;padding:0}
+.board button{border:0;border-radius:0;background:var(--bg);position:relative;padding:0;min-height:0}
+.board button.last{background:color-mix(in srgb,var(--hi) 22%,var(--bg))}
+.board button.bad{background:color-mix(in srgb,var(--bad) 22%,var(--bg))}
+.board button.fork{background:color-mix(in srgb,var(--hi) 55%,var(--bg))}
+.board button.won{background:color-mix(in srgb,var(--ok) 25%,var(--bg))}
+.board svg{width:62%;height:62%;display:block;margin:auto}
+.board .n{position:absolute;top:6px;left:9px;font-size:13px;color:var(--soft);font-weight:700}
+.board .dot{width:22%;height:22%;border-radius:50%;background:var(--hi);border:3px solid var(--line);margin:auto}
+@keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+.board svg.pop{animation:pop .3s ease-out}
+.msg{background:var(--card);border-radius:14px;padding:14px 16px;min-height:96px}
+.msg h2{font-size:24px;margin-bottom:4px}
+.msg p{margin:0}
+.msg.good h2{color:var(--ok)}.msg.warn h2{color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.lab{font-weight:700;margin:18px 0 6px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tiles button{padding:4px;line-height:1.2;font-size:14px;min-height:56px}
+.tiles button b{display:block;font:600 18px Fredoka,sans-serif}
+.tiles button.clean{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 18%,var(--bg))}
+.tiles button.won{border-color:var(--hi);background:color-mix(in srgb,var(--hi) 22%,var(--bg))}
+.stats{display:flex;flex-wrap:wrap;gap:18px;margin-top:16px}
+.stats b{display:block;font:600 30px/1 Fredoka,sans-serif}
+.stats span{font-size:13px;color:var(--soft)}
+.note{margin:6px 0 0;font-size:14px;color:var(--soft)}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px}.chk input{width:22px;height:22px}
+[hidden]{display:none!important}
+.sx{color:var(--x);font-weight:700}.so{color:var(--o);font-weight:700}
+</style>
+<main class="wrap play">
+<div><div class="board" id="board" aria-label="Board"></div></div>
+<div>
+<div class="msg" id="msg"><h2>Your move</h2><p>Tap square 1 to open.</p></div>
+<div class="row"><button id="hint">Hint</button><button id="undo">Take back</button><button id="new">New game</button></div>
+<div class="lab">Your opening</div>
+<div class="row" id="opp"><button data-o="drill">Open at 1 (drills)</button><button data-o="smart">Open anywhere</button></div>
+<p class="note" id="oppnote"></p>
+<label class="chk"><input type="checkbox" id="alert" checked> Tell me when O's move gives me a forced win</label>
+<div id="drillbox">
+<div class="lab">Replies you have beaten (tap one to practise it)</div>
+<div class="tiles" id="tiles"></div>
+</div>
+<div id="freebox" hidden><div class="lab">Record against this O</div><div class="stats" id="rec"></div></div>
+<div class="stats"><div><b id="sGames">0</b><span>games</span></div><div><b id="sClean">0</b><span>without a slip</span></div><div><b id="sStreak">0</b><span>streak</span></div><div><b id="sBest">0</b><span>best streak</span></div></div>
+<div class="row"><button id="reset">Reset progress</button></div>
+</div>
+</main>
+
+<style>
+#pen{position:fixed;inset:0;width:100vw;height:100vh;z-index:20;pointer-events:none}
+#pen.on{pointer-events:auto;touch-action:none}
+.tools{position:fixed;right:12px;bottom:12px;z-index:21;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:calc(100vw - 24px);background:var(--bg);padding:6px;border-radius:14px;box-shadow:0 4px 18px #0004}
+.tools .c{width:44px;padding:0}.tools .x{display:none}.tools.on .x{display:inline-block}
+</style>
+<canvas id="pen"></canvas>
+<div class="tools" id="tools"><button id="pt" aria-pressed="false">Pen</button><button class="x c" data-c="#e0115f" aria-label="Pink pen" style="background:#e0115f"></button><button class="x c" data-c="#2f9bff" aria-label="Blue pen" style="background:#2f9bff"></button><button class="x" id="er" aria-pressed="false">Eraser</button><button class="x" id="un">Undo</button><button class="x" id="cl">Clear</button></div>
+
+<script>
+{
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const REPLIES=[1,2,3,5,6,7,8,4];
+const $=id=>document.getElementById(id);
+const win=b=>{for(const[a,c,d]of LINES)if(b[a]!=='.'&&b[a]===b[c]&&b[a]===b[d])return b[a];return null};
+const turn=b=>{let x=0,o=0;for(const ch of b){if(ch==='X')x++;else if(ch==='O')o++}return x===o?'X':'O'};
+const put=(b,i,t)=>b.slice(0,i)+t+b.slice(i+1);
+const empt=b=>[...b].map((c,i)=>c==='.'?i:-1).filter(i=>i>=0);
+const memo=new Map();
+function solve(b){ // [value for X, plies to end]
+  if(memo.has(b))return memo.get(b);
+  const w=win(b);let r;
+  if(w)r=[w==='X'?1:-1,0];else if(!b.includes('.'))r=[0,0];
+  else{const t=turn(b);let best=null;
+    for(const i of empt(b)){const[v,d]=solve(put(b,i,t));const s=t==='X'?v:-v;
+      if(!best||s>best[0]||(s===best[0]&&(s>0?d<best[1]:d>best[1])))best=[s,d];}
+    r=[t==='X'?best[0]:-best[0],best[1]+1];}
+  memo.set(b,r);return r;
+}
+const threats=(b,p)=>empt(b).filter(i=>win(put(b,i,p)));
+const N=i=>String(i+1);
+const list=a=>a.length<2?a.map(N).join(''):a.slice(0,-1).map(N).join(', ')+' or '+N(a[a.length-1]);
+
+let S={mode:'cycle',opp:'drill',alert:true,rec:{},res:{},games:0,clean:0,streak:0,best:0};
+try{Object.assign(S,JSON.parse(localStorage.getItem('ttt-practice')||'{}'))}catch(e){}
+const NOTES={drill:'You open at 1. O\'s first move is completely random. After that O plays like a master: the best possible move every time.',smart:'Open on any square. O\'s first move is completely random. After that O plays like a master: the best possible move every time.'};
+if(S.opp!=='drill')S.opp='smart';
+const drill=()=>S.opp==='drill';
+const rec=()=>S.rec[S.opp]||(S.rec[S.opp]={w:0,d:0,l:0});
+const save=()=>{try{localStorage.setItem('ttt-practice',JSON.stringify(S))}catch(e){}};
+
+let b,hist,reply,slips,over,hintOn,forced=null,busy=false,forkSq=-1;
+
+function winningMoves(b){const t=turn(b),[v]=solve(b);
+  const ms=empt(b).map(i=>[i,...solve(put(b,i,t))]);
+  if(v===1){const good=ms.filter(m=>m[1]===1),md=Math.min(...good.map(m=>m[2]));return{all:good.map(m=>m[0]),fast:good.filter(m=>m[2]===md).map(m=>m[0])}}
+  const safe=ms.filter(m=>m[1]===v).map(m=>m[0]);return{all:safe,fast:safe};}
+
+function pickReply(){
+  if(forced!==null){const r=forced;forced=null;return r}
+  return REPLIES[Math.floor(Math.random()*8)];
+}
+function newGame(r){b='.........';hist=[];slips=0;fb='';fbCls='';over=false;hintOn=false;forkSq=-1;reply=r??null;
+  say('','Your move',drill()?'Tap square 1 to open.':'Tap any square to open.');draw();}
+let fb='',fbH='',fbCls='';
+function sayX(c,h,p){say(c,h,p);fb=c==='warn'?p:h+'. '+p;fbH=h;fbCls=c}
+function sayO(c,h,p){const warn=fbCls==='warn';say(warn?'warn':c,warn?fbH:h,(fb?`<b>${fb}</b><br>`:'')+(warn?'Then '+h.replace(/!$/,'')+'. ':'')+p);fb='';fbH='';fbCls=''}
+function say(cls,h,p){const m=$('msg');m.className='msg '+cls;m.innerHTML=`<h2>${h}</h2><p>${p}</p>`}
+function mark(p){return p==='X'?'<svg viewBox="0 0 100 100" class="pop"><path d="M18 18L82 82M82 18L18 82" stroke="var(--x)" stroke-width="15" stroke-linecap="round"/></svg>':'<svg viewBox="0 0 100 100" class="pop"><circle cx="50" cy="50" r="32" fill="none" stroke="var(--o)" stroke-width="14"/></svg>'}
+function draw(){
+  const w=win(b),line=w?LINES.find(([a,c,d])=>b[a]===w&&b[a]===b[c]&&b[a]===b[d]):[];
+  const hints=hintOn&&!over&&turn(b)==='X'?winningMoves(b).fast:[];
+  const last=hist[hist.length-1];
+  $('board').innerHTML=[...b].map((c,i)=>{const k=hist.indexOf(i);
+    let cl=line.includes(i)?'won':i===forkSq?'fork':(drill()&&hist[1]===i&&reply!==4)?'bad':i===last?'last':'';
+    return `<button data-i="${i}" class="${cl}" aria-label="Square ${i+1}${c!=='.'?', '+c:''}">${c!=='.'?mark(c):''}<span class="n">${i+1}</span>${hints.includes(i)?'<div class="dot"></div>':''}</button>`}).join('');
+  // only newest mark pops
+  $('board').querySelectorAll('svg.pop').forEach((s,j,a)=>{if(s.parentElement.dataset.i!=String(last))s.classList.remove('pop')});
+  $('drillbox').hidden=!drill();$('freebox').hidden=drill();$('oppnote').textContent=NOTES[S.opp];
+  $('opp').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===S.opp));$('alert').checked=S.alert;
+  {const r=rec();$('rec').innerHTML=`<div><b>${r.w}</b><span>wins</span></div><div><b>${r.d}</b><span>draws</span></div><div><b>${r.l}</b><span>losses</span></div>`}
+  $('tiles').innerHTML=REPLIES.map(r=>`<button data-r="${r}" class="${S.res[r]||''}"><b>O ${r+1}</b>${r===4?(S.res[r]==='clean'?'held':'hold draw'):(S.res[r]==='clean'?'clean win':S.res[r]==='won'?'won, slipped':'not yet')}</button>`).join('');
+  $('sGames').textContent=S.games;$('sClean').textContent=S.clean;$('sStreak').textContent=S.streak;$('sBest').textContent=S.best;
+}
+function finish(){
+  over=true;const w=win(b);S.games++;
+  if(!drill()){const r=rec();if(w==='X')r.w++;else if(w==='O')r.l++;else r.d++;
+    const good=w!=='O'&&slips===0;
+    if(good){S.clean++;S.streak++;S.best=Math.max(S.best,S.streak)}else S.streak=0;save();
+    if(w==='X')say('good','You win!',slips?`Won, with ${slips} slip${slips>1?'s':''} or hint${slips>1?'s':''} along the way.`:'Clean win: you found every forced move.');
+    else if(w==='O')say('warn','O wins','Start a new game. Look for O\'s threats before you move.');
+    else say(good?'good':'',good?'Draw, no slips':'Draw',slips?`You let ${slips>1?'forced wins':'a forced win'} slip during the game.`:'O\'s random first move was safe this time, so a draw is the best anyone can do.');
+    draw();return}
+  const good=reply===4?!w&&slips===0:w==='X'&&slips===0;
+  if(good){S.clean++;S.streak++;S.best=Math.max(S.best,S.streak);S.res[reply]='clean'}
+  else{S.streak=0;if(w==='X'&&S.res[reply]!=='clean')S.res[reply]='won'}
+  save();
+  const done=REPLIES.filter(r=>S.res[r]==='clean').length;
+  if(w==='X')say('good','You win!',(slips?`Won, but with ${slips} slip${slips>1?'s':''} or hint${slips>1?'s':''}. Play it again cleanly.`:`Clean forced win against O ${reply+1}.`)+` ${done} of 8 replies mastered.`);
+  else if(w==='O')say('warn','O wins','Take back your last move, or start a new game.');
+  else say(good?'good':'',good?'Draw held':'Draw',reply===4?(good?`That is the best anyone can do against O 5. ${done} of 8 mastered.`:'Draw, but you slipped on the way.'):'You let the forced win slip. Try this reply again.');
+  draw();
+}
+function oPlay(){
+  busy=true;setTimeout(()=>{
+    let i;
+    const rnd=a=>a[Math.floor(Math.random()*a.length)];
+    if(hist.length===1){if(drill()){if(reply===null)reply=pickReply();i=reply}else i=rnd(empt(b))}
+    else{const ms=empt(b).map(j=>[j,...solve(put(b,j,'O'))]);const mv=Math.min(...ms.map(m=>m[1]));
+      let c=ms.filter(m=>m[1]===mv);
+      if(mv===1){const md=Math.max(...c.map(m=>m[2]));c=c.filter(m=>m[2]===md)}
+      else if(mv===-1){const md=Math.min(...c.map(m=>m[2]));c=c.filter(m=>m[2]===md)}
+      const th=threats(b,'X');if(th.length&&c.some(m=>th.includes(m[0])))c=c.filter(m=>th.includes(m[0]));
+      i=c[Math.floor(Math.random()*c.length)][0]}
+    b=put(b,i,'O');hist.push(i);busy=false;hintOn=false;
+    if(win(b)||!b.includes('.'))return finish();
+    const n=hist.length;
+    if(!drill()){const th=threats(b,'O'),v=solve(b)[0];
+      sayO(v===1&&S.alert?'good':'',v===1&&S.alert?`O plays ${i+1}: forced win!`:`O plays ${i+1}`,(th.length?`O threatens ${list(th)}. `:'')+(v===1&&S.alert?'That move hands you a forced win. Find it.':'Your move.'));
+      draw();return}
+    if(n===2)sayO('',`O plays ${i+1}`,i===4?'The safe reply. No forced win now: avoid losing and set traps.':'Is there a forced win here? Find it.');
+    else{const th=threats(b,'O');sayO('',`O plays ${i+1}`,th.length?`O threatens ${list(th)}. Your move.`:'Your move.')}
+    draw();},450);
+}
+function xPlay(i){
+  if(over||busy||b[i]!=='.'||turn(b)!=='X')return;
+  if(drill()&&hist.length===0&&i!==0){say('warn','Start at 1','These drills all open in the corner, square 1.');return}
+  const before=solve(b)[0],wm=winningMoves(b);const nb=put(b,i,'X');const[v,d]=solve(nb);
+  b=nb;hist.push(i);hintOn=false;
+  if(threats(b,'X').length>=2&&!win(b))forkSq=i;
+  if(win(b)||!b.includes('.'))return finish();
+  if(hist.length>1||!drill()){
+    if(before===1&&v<1){slips++;sayX('warn','You lost your forced win',`You had a forced win with ${list(wm.all)}. Square ${N(i)} lets O escape${v===-1?' and now O is winning':''}. Tap Take back to try again${drill()?'':', or play on'}.`);draw();if(!drill())oPlay();return}
+    if(before===0&&v===-1){slips++;sayX('warn','That move loses',`O now has a forced win. Safe moves were ${list(wm.all)}. Tap Take back${drill()?'':', or play on'}.`);draw();if(!drill())oPlay();return}
+    if(before===1&&!wm.fast.includes(i)){sayX('good','Still winning','But '+list(wm.fast)+' wins faster.')}
+    else if(forkSq===i)sayX('good','Fork!',`Two threats: ${list(threats(b,'X'))}. O can only block one.`);
+    else if(before===1)sayX('good','Correct',threats(b,'X').length?`You threaten ${list(threats(b,'X'))}.`:'Keep going.');
+    else if(hist.length>1)sayX('','Fine','No forced win for either side yet.');
+  }
+  draw();oPlay();
+}
+$('board').addEventListener('click',e=>{const t=e.target.closest('button');if(t)xPlay(+t.dataset.i)});
+$('hint').onclick=()=>{if(over||turn(b)!=='X')return;if(hist.length===0&&drill()){say('','Hint','Tap square 1.');return}hintOn=true;slips++;draw();say('','Hint','The yellow dots are the fastest '+(solve(b)[0]===1?'winning':'safe')+' moves.')};
+$('undo').onclick=()=>{if(busy)return;
+  if(over){say('','Game over','Start a new game to try again.');return}
+  const keep=drill()?2:0;
+  while(hist.length>keep&&b[hist[hist.length-1]]==='O'){b=put(b,hist.pop(),'.')}
+  if(hist.length>keep&&b[hist[hist.length-1]]==='X'){b=put(b,hist.pop(),'.');forkSq=-1;say('','Your move','Try again.')}
+  else say('','Nothing to take back',drill()?'Find your move against O '+(hist[1]+1)+'.':'Tap any square to open.');
+  hintOn=false;draw()};
+$('new').onclick=()=>newGame();
+$('tiles').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;forced=+t.dataset.r;newGame();say('',`Practising O ${forced+1}`,'Tap square 1 to open.')});
+$('opp').addEventListener('click',e=>{const t=e.target.closest('button');if(!t||busy)return;S.opp=t.dataset.o;save();newGame()});
+$('alert').onchange=e=>{S.alert=e.target.checked;save()};
+$('reset').onclick=()=>{S.res={};S.rec={};S.games=S.clean=S.streak=S.best=0;save();draw()};
+newGame();
+
+const cv=$('pen'),cx=cv.getContext('2d'),tools=$('tools');
+let on=false,erase=false,col='#e0115f',P=[],cur=null,fy=null;
+function size(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;cx.setTransform(r,0,0,r,0,0);pd()}
+function pd(){cx.clearRect(0,0,innerWidth,innerHeight);cx.lineCap=cx.lineJoin='round';for(const s of P){cx.strokeStyle=s.c;cx.lineWidth=s.w;cx.beginPath();s.p.forEach(([x,y],i)=>i?cx.lineTo(x-scrollX,y-scrollY):cx.moveTo(x-scrollX,y-scrollY));cx.stroke()}}
+const pt=e=>[e.clientX+scrollX,e.clientY+scrollY];
+function rub(e){const[x,y]=pt(e);P=P.filter(s=>!s.p.some(([a,c])=>Math.hypot(a-x,c-y)<14));pd()}
+cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){fy=e.clientY;return}cv.setPointerCapture(e.pointerId);if(erase){cur='rub';rub(e);return}cur={c:col,w:3*(e.pressure>0?0.6+e.pressure:1),p:[pt(e)]};P.push(cur)});
+cv.addEventListener('pointermove',e=>{if(e.pointerType==='touch'){if(fy!==null){scrollBy(0,fy-e.clientY);fy=e.clientY}return}if(cur==='rub')return rub(e);if(cur){for(const ev of(e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.p.push(pt(ev));pd()}});
+const end=e=>{if(e.pointerType==='touch'){fy=null;return}cur=null};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+$('pt').onclick=e=>{on=!on;cv.classList.toggle('on',on);tools.classList.toggle('on',on);e.target.setAttribute('aria-pressed',on);e.target.textContent=on?'Pen on':'Pen'};
+tools.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{col=x.dataset.c;erase=false;$('er').setAttribute('aria-pressed',false)});
+$('er').onclick=e=>{erase=!erase;e.target.setAttribute('aria-pressed',erase)};
+$('un').onclick=()=>{P.pop();pd()};$('cl').onclick=()=>{P=[];pd()};
+addEventListener('scroll',()=>requestAnimationFrame(pd),{passive:true});addEventListener('resize',size);size();
+}
+</script></body></html>

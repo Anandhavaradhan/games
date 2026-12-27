@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tic-Tac-Toe</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box; background: #f4f4f7; color: #222; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c22; color: #eee; } }
+  h1 { margin: 0 0 8px; }
+  #status { font-size: 1.2rem; margin: 12px 0 20px; min-height: 1.5em; }
+  #board { display: grid; grid-template-columns: repeat(3, 100px); gap: 8px; }
+  .cell { width: 100px; height: 100px; font-size: 3rem; font-weight: 700; border: none; border-radius: 12px; background: #fff; color: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,.12); font-family: inherit; }
+  @media (prefers-color-scheme: dark) { .cell { background: #2a2a33; } }
+  .cell:disabled { cursor: default; }
+  .cell.win { background: #8fd19e; color: #111; }
+  .x { color: #3b82f6; }
+  .o { color: #f97316; }
+  button#reset { margin-top: 24px; padding: 10px 22px; font-size: 1rem; border: none; border-radius: 8px; background: #3b82f6; color: #fff; cursor: pointer; }
+  #score { margin-top: 14px; opacity: .8; }
+</style>
+</head>
+<body>
+<h1>Tic-Tac-Toe</h1>
+<div id="status" aria-live="polite"></div>
+<div id="board"></div>
+<button id="reset">New game</button>
+<div id="score"></div>
+<script>
+  const WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  let board, current, over;
+  const score = { X: 0, O: 0, draw: 0 };
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const scoreEl = document.getElementById('score');
+
+  function build() {
+    for (let i = 0; i < 9; i++) {
+      const b = document.createElement('button');
+      b.className = 'cell';
+      b.setAttribute('aria-label', 'Cell ' + (i + 1));
+      b.addEventListener('click', () => play(i));
+      boardEl.appendChild(b);
+    }
+  }
+
+  function reset() {
+    board = Array(9).fill(null);
+    current = 'X';
+    over = false;
+    [...boardEl.children].forEach(b => { b.textContent = ''; b.className = 'cell'; });
+    render();
+  }
+
+  function winningLine() {
+    for (const line of WINS) {
+      const [a, b, c] = line;
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) return line;
+    }
+    return null;
+  }
+
+  function play(i) {
+    if (over || board[i]) return;
+    board[i] = current;
+    const cell = boardEl.children[i];
+    cell.textContent = current;
+    cell.classList.add(current.toLowerCase());
+
+    const line = winningLine();
+    if (line) {
+      over = true;
+      line.forEach(k => boardEl.children[k].classList.add('win'));
+      score[current]++;
+      statusEl.textContent = 'Player ' + current + ' wins!';
+    } else if (board.every(Boolean)) {
+      over = true;
+      score.draw++;
+      statusEl.textContent = "It's a draw!";
+    } else {
+      current = current === 'X' ? 'O' : 'X';
+      statusEl.textContent = 'Turn: ' + current;
+    }
+    render();
+  }
+
+  function render() {
+    [...boardEl.children].forEach((b, i) => { b.disabled = over || !!board[i]; });
+    if (!over) statusEl.textContent = 'Turn: ' + current;
+    scoreEl.textContent = 'X: ' + score.X + '   O: ' + score.O + '   Draws: ' + score.draw;
+  }
+
+  document.getElementById('reset').addEventListener('click', reset);
+  build();
+  reset();
+</script>
+</body>
+</html>

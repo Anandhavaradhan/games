@@ -18,6 +18,10 @@
   "build": {
     "appId": "io.github.anandhavaradhan.games",
     "productName": "Anandh Games",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
     "files": [
       "main.js",
       "app-config.json",

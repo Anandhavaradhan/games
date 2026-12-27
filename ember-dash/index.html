@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" data-offline="sw.js">
+<head>
+<meta charset="utf-8">
+<title>Ember Dash</title>
+<meta name="description" content="A 3D runner you play by moving your hand in front of the camera. Slide to change lane, lift to jump, drop to roll, close your fist to become a comet.">
+<meta name="claude:search" content="Ember Dash is a 3D endless runner played by moving a hand in front of the camera. A small living ember runs a three-lane road in the sky, relights lanterns, collects sparks and escapes a tide of ink. Slide a hand sideways to change lane, lift it to jump, drop it to roll, close a fist to become a comet. Also plays with arrow keys or swipes. Six runners, scarves, trails and gear to buy with collected sparks, a leaderboard, and online accounts that keep each player’s progress. Hand tracking game, gesture game, lane runner.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a7f9e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2c2 6 9 9 9 17a9 9 0 0 1-18 0c0-5 4-6 4-11 3 1 4 3 5 5 1-3 1-7 0-11z' fill='%23ff6a2b'/><circle cx='16' cy='21' r='6' fill='%233b2436'/><circle cx='14' cy='20' r='1.4' fill='%23fff'/><circle cx='19' cy='20' r='1.4' fill='%23fff'/></svg>">
+<link rel="stylesheet" href="style-8c4cf2049f.css">
+<link rel="modulepreload" href="src/game-3C3A7KVF.js">
+<link rel="preload" href="vendor/fonts/grandstander.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ember Dash">
+<meta property="og:description" content="A 3D runner you play by moving your hand in front of the camera. Slide to change lane, lift to jump, drop to roll, close your fist to become a comet.">
+<meta property="og:url" content="https://anandhavaradhan.github.io/ember-dash/">
+<meta property="og:image" content="https://anandhavaradhan.github.io/ember-dash/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body data-screen="boot">
+<canvas id="stage" aria-label="The running game"></canvas>
+<p id="boot">Ember Dash</p>
+<div id="ink" aria-hidden="true"></div>
+<div id="speed" aria-hidden="true"></div>
+
+<div id="hud" class="hud">
+  <div class="left">
+    <div class="score"><span id="score">0</span><b id="mult">×1</b></div>
+    <div class="line"><span id="dist">0 m</span><span class="sparks"><i></i><span id="sparks">0</span></span></div>
+    <div id="health" class="health" role="img" aria-label="3 of 3 flames"></div>
+    <p id="rival" class="rival"></p>
+    <div id="powers" class="powers"></div>
+  </div>
+  <button id="flare" class="flare" type="button" aria-label="Comet"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/><circle id="ring" cx="40" cy="40" r="34" pathLength="100"/></svg><span id="flaretext">Comet</span></button>
+</div>
+
+<div id="who" class="tools whobar">
+  <button id="openplayers" type="button"><span id="myname">Player 1</span><svg id="cloudsign" viewBox="0 0 28 20" role="img" aria-label=""><path d="M8 18a6 6 0 0 1-.6-12A8 8 0 0 1 22.5 7.5 5.3 5.3 0 0 1 22 18z"/></svg></button>
+  <button id="openboard" type="button" aria-label="Leaderboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a5 5 0 0 1-4.6 5A5 5 0 0 1 13 15.9V18h3.5v3h-9v-3H11v-2.1A5 5 0 0 1 7.6 13 5 5 0 0 1 3 8V5h4zM7 7.5H5.5V8A2.5 2.5 0 0 0 7 10.3zM17 7.5v2.8A2.5 2.5 0 0 0 18.5 8v-.5z"/></svg><span>Leaderboard</span></button>
+  <button id="openshop" type="button">Shop <span class="sparks"><i></i><span id="mysparks">0</span></span></button>
+</div>
+
+<div id="tools" class="tools">
+  <button id="mute" type="button" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9z"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span>Sound on</span></button>
+  <button id="opensettings" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 2h3.6l.5 2.7 1.9.8 2.3-1.6 2.6 2.6-1.6 2.3.8 1.9 2.7.5v3.6l-2.7.5-.8 1.9 1.6 2.3-2.6 2.6-2.3-1.6-1.9.8-.5 2.7h-3.6l-.5-2.7-1.9-.8-2.3 1.6-2.6-2.6 1.6-2.3-.8-1.9L1 14.8v-3.6l2.7-.5.8-1.9-1.6-2.3 2.6-2.6 2.3 1.6 1.9-.8zM12 8.4a4.1 4.1 0 1 0 0 8.2 4.1 4.1 0 0 0 0-8.2z"/></svg><span>Settings</span></button>
+  <button id="pause" type="button">Pause</button>
+</div>
+
+<div id="cam" class="cam">
+  <canvas id="camview" width="320" height="240"></canvas>
+  <p id="camtext">Show me your hand</p>
+</div>
+
+<p id="toast" class="toast" role="status"></p>
+<div id="goalcard" class="goalcard" role="status"></div>
+<div id="coach" class="coach"><div id="coachart"></div><p id="coachtext"></p><div id="coachdots" class="dots"></div><button id="skip" type="button" class="plain">Skip practice</button></div>
+
+<main>
+  <section class="screen menu" data-for="menu">
+    <h1>Ember Dash</h1>
+    <p class="lead">Run the sky-road. Relight the lanterns. Stay ahead of the ink.</p>
+    <div class="row">
+      <button id="playhand" type="button" class="big">Play with your hand</button>
+      <button id="playkeys" type="button" class="big second" data-keys="Use arrow keys" data-touch="Use swipes">Use arrow keys</button>
+    </div>
+    <p id="menunote" class="note" role="status">Uses your camera. The picture never leaves this device.</p>
+    <ul id="moves" class="moves"></ul>
+    <ul class="goals" aria-label="Goals"></ul>
+    <p id="bestline" class="best"></p>
+  </section>
+
+  <section class="screen menu" data-for="welcome">
+    <h1>Ember Dash</h1>
+    <p class="lead">Sign in to keep your sparks, runners and best score safe, and play them on any device.</p>
+    <div class="row">
+      <button id="welcomegoogle" type="button" class="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button>
+      <button id="guest" type="button" class="big second">Play as guest</button>
+    </div>
+    <p id="welcomenote" class="note" role="status"></p>
+    <p class="note">A guest’s progress stays on this device. You can sign in later and keep it.</p>
+  </section>
+
+  <section class="screen panel" data-for="loading">
+    <h2>Waking up the camera</h2>
+    <div class="bar"><i id="loadbar"></i></div>
+    <p id="loadtext">Choose Allow when your browser asks.</p>
+    <button id="loadcancel" type="button" class="plain">Go back</button>
+  </section>
+
+  <section class="screen calibrate" data-for="calibrate">
+    <h2 id="caltitle">Hold up one open hand</h2>
+    <p id="caltext">Keep it still, at a height that feels easy. Arm’s length from the camera works best.</p>
+    <button id="calcancel" type="button" class="plain">Go back</button>
+  </section>
+
+  <section class="screen panel" data-for="paused">
+    <h2 id="pausetitle">Paused</h2>
+    <p id="pausetext"></p>
+    <ul class="goals" aria-label="Goals"></ul>
+    <div class="row"><button id="resume" type="button" class="big">Keep running</button><button id="quit" type="button" class="big second">End run</button></div>
+    <button id="pausesettings" type="button" class="plain">Settings</button>
+  </section>
+
+  <section class="screen panel over" data-for="over">
+    <h2 id="overtitle">Snuffed out</h2>
+    <p class="final" id="final">0</p>
+    <p id="overtext"></p>
+    <ul class="goals" aria-label="Goals"></ul>
+    <div class="row"><button id="again" type="button" class="big"><i id="fistfill"></i><span id="againtext">Run again</span></button><button id="overshop" type="button" class="big second">Shop</button><button id="home" type="button" class="big second">Title screen</button></div>
+  </section>
+
+  <section class="screen shop" data-for="shop">
+    <header><button id="shopback" type="button" class="plain">Back</button><h2>Shop</h2><span class="sparks purse"><i></i><span id="purse">0</span></span></header>
+    <div id="tabs" class="tabs"></div>
+    <div id="goods" class="goods"></div>
+    <footer>
+      <div class="words"><h3 id="dealname"></h3><p id="dealtext"></p></div>
+      <div class="row"><button id="dealgo" type="button" class="big"></button><button id="dealpack" type="button" class="pack"></button></div>
+    </footer>
+  </section>
+
+  <section class="screen panel players" data-for="players">
+    <h2>Players</h2>
+    <p id="saved" role="status"></p>
+    <p id="signnote" class="error" role="status"></p>
+    <div id="account" class="account"><button id="signin" type="button" class="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button><button id="signout" type="button" class="plain">Sign out</button></div>
+    <ul id="roster" class="roster"></ul>
+    <form id="nameform" class="form" novalidate>
+      <h3 id="formtitle"></h3>
+      <p id="formtext"></p>
+      <label>Name <input id="nameinput" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>
+      <label>Save code <textarea id="codeinput" autocomplete="off" rows="3" spellcheck="false" autocapitalize="off"></textarea></label>
+      <p id="formerror" class="error" role="status"></p>
+      <div class="row"><button id="formgo" type="submit" class="big"></button><button id="formcancel" type="button" class="big second">Cancel</button></div>
+    </form>
+    <div id="playerbuttons"><div class="row"><button id="addplayer" type="button" class="big">Add a player</button><button id="usecode" type="button" class="big second">Use a save code</button></div>
+    <button id="playersback" type="button" class="plain">Back</button></div>
+  </section>
+
+  <section class="screen panel board" data-for="board">
+    <h2>Leaderboard</h2>
+    <div id="ways" class="tabs"><button type="button" data-way="hand">With your hand</button><button type="button" data-way="keys">Swiping</button></div>
+    <p id="boardnews" class="news" role="status"></p>
+    <ol id="board" class="ranks"></ol>
+    <ol id="boardme" class="ranks mine"></ol>
+    <p id="boardask"></p>
+    <p id="boardnote" class="error" role="status"></p>
+    <div class="row"><button id="boardgoogle" type="button" class="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</button><button id="boardjoin" type="button" class="big"></button></div>
+    <button id="boardback" type="button" class="plain">Back</button>
+  </section>
+
+  <section class="screen panel settings" data-for="settings">
+    <h2>Settings</h2>
+    <div class="knobs">
+      <label>Music <input id="music" type="range" min="0" max="1" step="0.05"></label>
+      <label>Sound effects <input id="effects" type="range" min="0" max="1" step="0.05"></label>
+      <label id="senswrap">Hand sensitivity <input id="sens" type="range" min="0.6" max="1.6" step="0.1"></label>
+      <label>Graphics <select id="look"><option value="auto">Automatic</option><option value="smooth">Smoothest</option><option value="pretty">Prettiest</option></select></label>
+      <label id="buzzwrap" class="switch">Vibration <input id="buzz" type="checkbox" role="switch"></label>
+      <label class="switch">Practise before the next run <input id="drill" type="checkbox" role="switch"></label>
+    </div>
+    <button id="settingsback" type="button" class="plain">Back</button>
+  </section>
+
+  <section class="screen panel" data-for="broken">
+    <h2>This browser can’t draw the game</h2>
+    <p id="brokentext">Ember Dash needs WebGL 2. Try a recent Chrome, Edge, Firefox or Safari with graphics acceleration turned on.</p>
+  </section>
+</main>
+<p id="count" class="count" aria-live="assertive"></p>
+<script type="module" src="src/game-3C3A7KVF.js"></script>
+</body>
+</html>
