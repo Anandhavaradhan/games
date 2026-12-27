@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Ember Dash</string>
+    <string name="old_engine">Ember Dash needs a newer web engine than this phone has (it has version %1$d).\n\nOpen the Play Store, update “Android System WebView” and Chrome, then come back.</string>
+    <string name="no_engine">Ember Dash needs “Android System WebView”. Install or turn it on in the Play Store, then come back.</string>
+    <color name="peach">#FFC59A</color>
+    <style name="Game" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/peach</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="27">shortEdges</item>
+    </style>
+</resources>

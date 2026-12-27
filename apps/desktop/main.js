@@ -48,6 +48,8 @@ app.whenReady().then(() => {
     const wanted = pathname.endsWith('/') ? pathname + 'index.html' : pathname;
     const file = path.normalize(path.join(WWW, decodeURIComponent(wanted)));
     if (file !== WWW && !file.startsWith(WWW + path.sep)) return new Response('Not found', { status: 404 });
+    // big parts that only some players need are not packed inside; they come from the website when a game asks for them
+    if (config.fromSite.some((p) => pathname.startsWith(`/${p}/`))) return net.fetch(config.site + pathname).catch(() => new Response('No connection', { status: 504 }));
     return net.fetch(pathToFileURL(file).toString()).catch(() => new Response('Not found', { status: 404 }));
   });
   Menu.setApplicationMenu(

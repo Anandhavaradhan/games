@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function google() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function owner(uid) { return google() && request.auth.uid == uid; }
+
+    // Only someone signed in with Google, and only their own players.
+    match /accounts/{uid}/players/{player} {
+      allow read: if owner(uid);
+      allow create, update: if owner(uid)
+        && player.matches('^[a-z0-9]{1,16}$')
+        && request.resource.data.keys().hasOnly(['player', 'gone', 'changed'])
+        && request.resource.data.changed == request.time;
+    }
+
+    // The leaderboards: runs played by hand, and runs played with swipes or keys.
+    // One row on each for every Google account that chose to join. Everyone signed in
+    // can read them. To keep someone off, make an empty document at blocked/{their id}
+    // and delete their rows.
+    match /{board}/{uid} {
+      function open() { return google() && board in ['leaderboard', 'swipeboard']; }
+      allow get: if open();
+      allow list: if open() && request.query.limit <= 1000;
+      allow delete: if open() && owner(uid);
+      allow create, update: if open() && owner(uid)
+        && !exists(/databases/$(database)/documents/blocked/$(uid))
+        && request.resource.data.keys().hasOnly(['name', 'runner', 'score', 'changed'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.runner in ['cinder', 'pip', 'tuff', 'wick', 'squall', 'rime']
+        && request.resource.data.score is int
+        && request.resource.data.score > 0 && request.resource.data.score <= 5000000
+        && request.resource.data.changed == request.time;
+    }
+  }
+}

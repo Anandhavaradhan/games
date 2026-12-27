@@ -1,0 +1,15 @@
+{
+  "name": "ember-dash",
+  "version": "2.0.0",
+  "description": "An original three-lane sky runner you steer by moving your hand in front of the camera.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "site": "node tools/site.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

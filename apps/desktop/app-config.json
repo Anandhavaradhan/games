@@ -2,6 +2,8 @@
   "name": "Anandh Games",
   "start": "index.html",
   "remoteUrl": "",
+  "site": "https://anandhavaradhan.github.io/games",
+  "fromSite": ["ember-dash/vendor/mediapipe"],
   "width": 1280,
   "height": 820,
   "background": "#04050c"

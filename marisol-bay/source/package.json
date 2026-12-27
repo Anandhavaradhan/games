@@ -10,7 +10,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "private": true,
   "dependencies": {
     "three": "^0.180.0"
   },

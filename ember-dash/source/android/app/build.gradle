@@ -1,0 +1,42 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.emberdash.game'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.emberdash.game'
+        minSdk 24
+        targetSdk 35
+        versionCode 5
+        versionName '2.0'
+        // Phones need the two arm builds. Add x86_64 for an emulator: -Pabis=x86_64
+        ndk { abiFilters(*(findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').split(',')) }
+    }
+    // A shared, public key, so that a rebuilt app installs over the old one.
+    // Make your own private key before putting the app in a store.
+    signingConfigs { shared { storeFile file('../shared.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.shared } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress 'task', 'wasm' }
+    sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('game')] } }
+}
+
+// The game itself is the web version, copied in from the top of the repository.
+def copyGame = tasks.register('copyGame', Sync) {
+    from('../..') { include 'index.html', 'style.css', 'src/**', 'vendor/**' }
+    into layout.buildDirectory.dir('game')
+}
+tasks.named('preBuild') { dependsOn copyGame }
+
+dependencies {
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.camera:camera-camera2:1.4.1'
+    implementation 'androidx.camera:camera-lifecycle:1.4.1'
+    implementation 'androidx.camera:camera-view:1.4.1'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.21'
+    // the phone's Google account picker
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+}

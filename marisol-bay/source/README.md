@@ -1,3 +1,7 @@
+# Marisol Bay
+
+An original open-city game built with three.js. This folder is the source. The playable build sits one level up, in `marisol-bay/`. To update it, run `npm install` and `npm run build` here and copy everything in `dist/` into `marisol-bay/`, replacing the old `assets/` folder.
+
 
 ## Police and story missions pass (Dec 16, evening)
 
