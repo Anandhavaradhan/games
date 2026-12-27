@@ -1,0 +1,19 @@
+partdown 3
+part "Front splitter" {
+  material "Carbon fibre" (density: 1600 kg/m3)
+  color "#1b1c1e"
+  made by mold then coat
+  or made by laser then coat, warning "A flat-cut version needs its edges finished by hand"
+
+  param t = 16 mm in 8..24 mm "Blade thickness"
+  // the blade under the nose, seen from above
+  sketch blade_plan on xy { outline = path([-985 mm, 0], line([-985 mm, 150 mm]), spline([[-958.0 mm, 315.0 mm], [-895.0 mm, 452.0 mm], [-770.0 mm, 566.0 mm], [-560.0 mm, 644.0 mm], [-300.0 mm, 684.0 mm], [0.0 mm, 694.0 mm], [300.0 mm, 684.0 mm], [560.0 mm, 644.0 mm], [770.0 mm, 566.0 mm], [895.0 mm, 452.0 mm], [958.0 mm, 315.0 mm], [985.0 mm, 150.0 mm]]), line([985 mm, 0])) }
+  blade = extrude(blade_plan, t)
+  nose_edge = fillet(edges(blade.end, blade.sides), 6 mm)
+  // turned-up fences at both corners that keep the air under the car
+  sketch fence_side on yz(958 mm) { fence = polygon([[60 mm, 4 mm], [330 mm, 4 mm], [352 mm, 46 mm], [300 mm, 84 mm], [170 mm, 104 mm], [60 mm, 92 mm]], corner: 10 mm) }
+  fence = extrude(fence_side, 9 mm)
+  sketch fence_two on yz(905 mm) { inner = polygon([[190 mm, 4 mm], [428 mm, 4 mm], [440 mm, 28 mm], [400 mm, 54 mm], [250 mm, 62 mm]], corner: 8 mm) }
+  inner_fence = extrude(fence_two, 7 mm)
+  other_side = mirror(fence + inner_fence, across: yz)
+}

@@ -1,0 +1,116 @@
+# Builds Apex Horizon 170 for Windows and Android from apex-horizon/source.
+# Runs only when someone presses "Run workflow". With a release name it also puts both files on the Releases page.
+name: Apex Horizon
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release name, for example apex-horizon-v1.10.0 (empty: only check that it builds)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.5.1
+  GODOT_URL: https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apex-horizon/source
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apex-horizon
+
+      # the build server's disk is small and the game is about 1 GB in each form: clear toolchains this build never uses
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
+          df -h / | tail -1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Download Godot and export templates
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"
+          curl -sSLo godot.zip "$GODOT_URL/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          chmod +x godot
+          curl -sSLo templates.tpz "$GODOT_URL/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q templates.tpz -d tmpl
+          mv tmpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          rm -rf godot.zip templates.tpz tmpl
+
+      - name: Signing key and editor settings
+        run: |
+          set -e
+          # Standard Android debug-style key (public password), created fresh on the build server.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/apk.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.5.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/apk.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOT
+          sed -i 's/^ *//' ~/.config/godot/editor_settings-4.5.tres
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/apk.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android" >> $GITHUB_ENV
+
+      - name: Import assets
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path . --import || "$RUNNER_TEMP/godot" --headless --path . --import
+
+      - name: Export Windows
+        run: |
+          mkdir -p build/windows
+          "$RUNNER_TEMP/godot" --headless --path . --export-release "Windows Desktop" build/windows/ApexHorizon170.exe
+          ls -la build/windows
+          test -s build/windows/ApexHorizon170.exe && test -s build/windows/ApexHorizon170.pck
+
+      - name: Export Android
+        run: |
+          mkdir -p build/android
+          "$RUNNER_TEMP/godot" --headless --path . --export-release "Android" build/android/ApexHorizon170.apk
+          ls -la build/android
+          test -s build/android/ApexHorizon170.apk
+
+      - name: Package
+        run: |
+          set -e
+          rm -rf .godot
+          (cd build/windows && zip -q -r -m ../ApexHorizon170-Windows.zip .)
+          mv build/android/ApexHorizon170.apk build/ApexHorizon170-Android.apk
+          ls -la build
+          sha256sum build/ApexHorizon170-*
+
+      - name: Put both files on the Releases page
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          gh release create "$RELEASE" build/ApexHorizon170-Windows.zip build/ApexHorizon170-Android.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Apex Horizon 170 ${RELEASE#apex-horizon-}" --notes-file ../release-text.md

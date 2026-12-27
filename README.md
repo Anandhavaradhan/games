@@ -10,6 +10,7 @@ Play in the browser: https://anandhavaradhan.github.io/games/
 | Vanguard | `vanguard/` |
 | Apex Drift (3D circuit racing; source in `apex-drift/source/`) | `apex-drift/` |
 | Ember Dash (3D runner played by hand in front of the camera; source in `ember-dash/source/`; the build is a copy of [ember-dash](https://github.com/Anandhavaradhan/ember-dash)) | `ember-dash/` |
+| Apex Horizon 170 (3D racing for Windows and Android, not in the browser; source in `apex-horizon/source/`) | `apex-horizon/` |
 | Marisol Bay (open city with story jobs; source in `marisol-bay/source/`) | `marisol-bay/` |
 | Tic-Tac-Toe (two players) and Tic-Tac-Toe Traps (practice against the computer) | `tic-tac-toe/`, `tic-tac-toe-traps/` |
 

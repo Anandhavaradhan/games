@@ -1,0 +1,39 @@
+partdown 3
+part "Race wheel, five split pairs" {
+  material "6061-T6"
+  color "#2f3135"
+  made by forge then machine then coat
+  or made by machine then coat
+  or made by cast then machine, warning "Cast wheels are heavier for the same strength"
+
+  param rim_r = 246 mm in 200..280 mm "Rim radius"
+  param half = 150 mm in 120..220 mm "Half the width"
+  param pairs: count = 5 in 4..8 "Spoke pairs"
+  param split = 17 deg in 6..24 deg "Half the angle between a pair"
+  let tip = rim_r - 14 mm
+  let zh = 71 mm
+
+  // the spokes as seen from outside
+  sketch spoke_plan on xy(20 mm) {
+    left_leg = slot(from: [36 mm, 0], to: [tip * cos(split), tip * sin(split)], width: 30 mm, end_width: 30 mm)
+    right_leg = slot(from: [36 mm, 0], to: [tip * cos(split), -tip * sin(split)], width: 30 mm, end_width: 30 mm)
+    boss = circle(r: 60 mm)
+    all = round(spin(left_leg + right_leg, count: pairs) + boss, 8 mm)
+  }
+  spokes = extrude(spoke_plan, 150 mm)
+  // a dished front and a thinner middle, both turned
+  sketch dish on xz {
+    half_dish = path([0, zh - 37 mm], line([58 mm, zh - 37 mm]), arc([rim_r + 10 mm, 100 mm], radius: 420 mm, way: ccw), line([rim_r + 10 mm, 129 mm]), arc([66 mm, zh], radius: 380 mm, way: cw), line([0, zh]))
+  }
+  dished = cut(dish, axis: y, outside: true)
+  spoke_edges = fillet(edges(dished, spokes.sides), 5 mm)
+  // the barrel with its bead seat, drop and outer lip
+  sketch barrel_section on xz {
+    ring = polygon([[rim_r + 11 mm, half * 0.90], [rim_r + 11 mm, half * 0.90 - 6 mm], [rim_r - 1 mm, half * 0.90 - 10 mm], [rim_r - 3 mm, half * 0.60], [rim_r - 22 mm, half * 0.42], [rim_r - 24 mm, -half * 0.55], [rim_r - 3 mm, -half * 0.72], [rim_r - 1 mm, -half * 0.84], [rim_r + 11 mm, -half * 0.88], [rim_r + 11 mm, -half * 0.92], [rim_r - 6 mm, -half * 0.92], [rim_r - 12 mm, -half * 0.74], [rim_r - 32 mm, -half * 0.54], [rim_r - 30 mm, half * 0.44], [rim_r - 24 mm, half * 0.62], [rim_r - 21 mm, half * 0.74], [rim_r - 13 mm, half * 0.80], [rim_r - 9 mm, half * 0.90]], corner: 2.5 mm)
+  }
+  barrel = revolve(barrel_section, axis: y)
+  // the centre: a machined seat for the lock nut, with a ring of drive pins
+  sketch seat_plan on xz { seat = polygon([[0, zh - 11 mm], [52 mm, zh - 11 mm], [52 mm, zh + 3 mm], [47 mm, zh + 8 mm], [37 mm, zh + 8 mm], [33 mm, zh + 1 mm], [0, zh + 1 mm]]) }
+  seat = revolve(seat_plan, axis: y)
+  pins = hole(seat.top, at: ring(center: [0, 0], d: 84 mm, count: 12), d: 5 mm, depth: 5 mm)
+}

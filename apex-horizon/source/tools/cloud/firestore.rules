@@ -1,0 +1,28 @@
+rules_version = '2';
+// Apex Horizon: each driver can read and write only their own progress. Nobody else can see it, guests keep theirs on the device.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /players/{uid} {
+      function mine() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
+      }
+      function part(d, k, n) {
+        return !(k in d) || (d[k] is string && d[k].size() < n);
+      }
+      function good(d) {
+        return d.keys().hasOnly(['v', 'rev', 'secs', 'career', 'cars', 'tracks', 'laps', 'gauntlet', 'tuning', 'misc'])
+          && d.keys().hasAll(['v', 'rev', 'secs'])
+          && d.v is int && d.v >= 1 && d.v <= 1000
+          && d.rev is int && d.rev >= 1
+          && d.secs is map && d.secs.size() <= 12
+          && part(d, 'career', 20000) && part(d, 'cars', 20000) && part(d, 'tracks', 20000)
+          && part(d, 'laps', 60000) && part(d, 'gauntlet', 60000) && part(d, 'tuning', 20000) && part(d, 'misc', 20000);
+      }
+      allow get: if mine();
+      allow create: if mine() && good(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if mine() && good(request.resource.data) && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if mine();
+    }
+  }
+}

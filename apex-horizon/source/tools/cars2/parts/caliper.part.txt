@@ -1,0 +1,24 @@
+partdown 3
+part "Six piston caliper" {
+  material "6061-T6"
+  color "#a3221c"
+  made by machine then coat
+  or made by forge then machine
+
+  param r = 200 mm in 160..220 mm "Outer radius"
+  param w = 118 mm in 80..140 mm "Width across the disc"
+  // a thick arc over the edge of the disc
+  sketch plan on xy {
+    a = circle(r: r) - circle(r: r - 84 mm)
+    span = polygon([[0, 0], [400 mm, -210 mm], [400 mm, 210 mm]])
+    body = round(a & span, 9 mm)
+  }
+  body = extrude(plan, w, both: true)
+  soft = fillet(edges(body.start + body.end, body.sides), 8 mm)
+  // the slot the disc and the pads run in
+  sketch disc_room on xy { slot_plan = circle(r: r - 12 mm) - circle(r: 40 mm) }
+  disc_slot = cut(disc_room, depth: 52 mm, both: true)
+  // weight taken out of the bridge
+  sketch window_plan on yz(r + 10 mm) { windows = repeat(rect(34 mm, 60 mm, corner: 6 mm), at: row(from: [-46 mm, 0], to: [46 mm, 0], count: 2)) }
+  windows = cut(window_plan, depth: 40 mm)
+}

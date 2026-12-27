@@ -1,0 +1,23 @@
+partdown 3
+part "Brake disc" {
+  material "Carbon ceramic" (density: 2400 kg/m3)
+  color "#6e6c69"
+  made by mold then machine
+  or made by cast then machine, material "Cast iron" (density: 7200 kg/m3)
+
+  param r = 190 mm in 150..210 mm "Radius"
+  // two rubbing faces with a vented gap between them
+  sketch ring_section on xz {
+    outer = rect(r - 112 mm, 34 mm, center: [(r + 112 mm) / 2, 0], corner: 1.5 mm)
+    vent = rect(r - 118 mm, 9 mm, center: [(r + 124 mm) / 2, 0])
+    face = outer - vent
+  }
+  ring = revolve(ring_section, axis: y)
+  // the bell that carries it on the hub
+  sketch bell_section on xz { bell = polygon([[46 mm, 34 mm], [92 mm, 34 mm], [98 mm, 28 mm], [100 mm, -6 mm], [116 mm, -6 mm], [116 mm, 4 mm], [108 mm, 4 mm], [106 mm, 34 mm], [97 mm, 42 mm], [46 mm, 42 mm]], corner: 2 mm) }
+  bell = revolve(bell_section, axis: y)
+  // cooling holes in curved rows
+  drilled = hole(xy(20 mm), at: ring(center: [0, 0], d: 2 * r - 28 mm, count: 36), d: 6 mm)
+  drilled_mid = hole(xy(20 mm), at: ring(center: [0, 0], d: 2 * r - 62 mm, count: 36, start: 4 deg), d: 6 mm)
+  drilled_in = hole(xy(20 mm), at: ring(center: [0, 0], d: 2 * r - 96 mm, count: 36, start: 9 deg), d: 6 mm)
+}

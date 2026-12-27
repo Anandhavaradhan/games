@@ -1,0 +1,17 @@
+partdown 3
+part "Centre lock nut" {
+  material "7075-T6"
+  color "#9a9ca0"
+  made by turn then mill then coat
+  or made by machine then coat
+
+  param d = 66 mm in 50..80 mm "Diameter"
+  // the nut with a stepped collar and a bullet nose
+  sketch half_nut on xz {
+    outline = path([0, 0], line([d / 2, 0]), line([d / 2, 9 mm]), line([d / 2 - 4 mm, 13 mm]), line([d / 2 - 6 mm, 27 mm]), line([d / 2 - 11 mm, 31 mm]), line([d / 2 - 13 mm, 37 mm]), arc([12 mm, 54 mm], radius: 24 mm, way: ccw), line([0, 54 mm]))
+  }
+  nut = revolve(half_nut, axis: y)
+  // slots for the wheel gun
+  sketch slot_plan on xy(31 mm) { slots = spin(rect(9 mm, 8 mm, center: [d / 2 - 5 mm, 0]), count: 6) }
+  gun_slots = cut(slot_plan, depth: 16 mm)
+}

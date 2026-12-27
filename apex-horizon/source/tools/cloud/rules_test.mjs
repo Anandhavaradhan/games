@@ -1,0 +1,31 @@
+// Checks firestore.rules against the local emulators: node rules_test.mjs (inside firebase emulators:exec)
+const A = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1', F = 'http://127.0.0.1:8085/v1/projects/demo-apex/databases/(default)/documents';
+const j = async (u, o = {}) => { const r = await fetch(u, { ...o, headers: { 'content-type': 'application/json', ...(o.headers || {}) } }); return [r.status, await r.json().catch(() => ({}))]; };
+const google = async n => (await j(`${A}/accounts:signInWithIdp?key=x`, { method: 'POST', body: JSON.stringify({ requestUri: 'http://localhost', returnSecureToken: true,
+  postBody: 'providerId=google.com&id_token=' + encodeURIComponent(JSON.stringify({ sub: n, email: n + '@example.com', email_verified: true })) }) }))[1];
+const S = v => ({ stringValue: v }), I = v => ({ integerValue: String(v) }), M = o => ({ mapValue: { fields: o } });
+const put = (uid, tok, f, mask, extra = '') => j(`${F}/players/${uid}?${mask.map(m => 'updateMask.fieldPaths=' + m).join('&')}${extra}`, { method: 'PATCH', headers: tok ? { authorization: 'Bearer ' + tok } : {}, body: JSON.stringify({ fields: f }) });
+const get = (uid, tok) => j(`${F}/players/${uid}`, { headers: tok ? { authorization: 'Bearer ' + tok } : {} });
+let bad = 0; const ok = (n, c) => { console.log((c ? 'ok   ' : 'FAIL ') + n); if (!c) bad++; };
+const a = await google('ana'), b = await google('ben');
+const mail = (await j(`${A}/accounts:signUp?key=x`, { method: 'POST', body: JSON.stringify({ email: 'm@example.com', password: 'pw-only-local', returnSecureToken: true }) }))[1];
+const guest = (await j(`${A}/accounts:signUp?key=x`, { method: 'POST', body: JSON.stringify({ returnSecureToken: true }) }))[1];
+const base = r => ({ v: I(1), rev: I(r), secs: M({ laps: I(r) }), laps: S('{}') }), all = ['v', 'rev', 'secs', 'laps'];
+ok('nobody logged in cannot read', (await get(a.localId))[0] === 403);
+ok('nobody logged in cannot write', (await put(a.localId, null, base(1), all))[0] === 403);
+ok('own page before it exists is a plain 404', (await get(a.localId, a.idToken))[0] === 404);
+ok('first save must start at 1', (await put(a.localId, a.idToken, base(5), all))[0] === 403);
+ok('first save works', (await put(a.localId, a.idToken, base(1), all))[0] === 200);
+ok('own page can be read', (await get(a.localId, a.idToken))[0] === 200);
+ok('another driver cannot read it', (await get(a.localId, b.idToken))[0] === 403);
+ok('another driver cannot write it', (await put(a.localId, b.idToken, base(2), all))[0] === 403);
+ok('number must go up by one', (await put(a.localId, a.idToken, base(4), all))[0] === 403);
+ok('same number again is refused', (await put(a.localId, a.idToken, base(1), all))[0] === 403);
+ok('next save works', (await put(a.localId, a.idToken, base(2), all))[0] === 200);
+ok('unknown field refused', (await put(a.localId, a.idToken, { ...base(3), junk: S('x') }, [...all, 'junk']))[0] === 403);
+ok('too big refused', (await put(a.localId, a.idToken, { ...base(3), laps: S('x'.repeat(70000)) }, all))[0] === 403);
+ok('email logins refused', (await put(mail.localId, mail.idToken, base(1), all))[0] === 403);
+ok('nameless logins refused', (await put(guest.localId, guest.idToken, base(1), all))[0] === 403);
+ok('listing players refused', (await j(`${F}/players`, { headers: { authorization: 'Bearer ' + a.idToken } }))[0] === 403);
+ok('other collections refused', (await j(`${F}/other/x`, { headers: { authorization: 'Bearer ' + a.idToken } }))[0] === 403);
+process.exit(bad ? 1 : 0);

@@ -1,0 +1,6 @@
+.godot/
+build/
+*.keystore
+export_credentials.cfg
+__pycache__/
+tools/cloud/*-debug.log

@@ -1,0 +1,20 @@
+partdown 3
+part "Rear wing" {
+  material "Carbon fibre" (density: 1600 kg/m3)
+  color "#1b1c1e"
+  made by mold then coat
+  or made by laser then coat, warning "A flat-cut version needs its edges finished by hand"
+
+  param half_span = 925 mm in 700..950 mm "Half the span"
+  // main plane: an upside-down aerofoil
+  sketch main_section on yz { foil = path([-228.16 mm, 36.14 mm], spline([[-216.1 mm, 32.3 mm], [-181.4 mm, 22.4 mm], [-129.0 mm, 11.0 mm], [-66.4 mm, 2.4 mm], [-3.2 mm, -1.7 mm], [50.7 mm, -3.6 mm], [86.4 mm, -7.2 mm], [97.8 mm, -15.5 mm], [83.2 mm, -27.0 mm], [45.5 mm, -36.7 mm], [-9.1 mm, -39.2 mm], [-71.7 mm, -30.6 mm], [-132.7 mm, -12.3 mm], [-183.3 mm, 10.3 mm], [-216.6 mm, 28.9 mm], [-228.2 mm, 33.1 mm]])) }
+  main_plane = extrude(main_section, half_span * 2, both: true)
+  // a small flap behind it, over a slot
+  sketch flap_section on yz { flap = path([-328.62 mm, 107.00 mm], spline([[-325.5 mm, 104.8 mm], [-316.5 mm, 98.8 mm], [-302.6 mm, 90.4 mm], [-285.7 mm, 81.4 mm], [-268.3 mm, 73.2 mm], [-253.5 mm, 66.3 mm], [-244.2 mm, 60.9 mm], [-242.0 mm, 57.0 mm], [-247.3 mm, 55.4 mm], [-258.9 mm, 57.1 mm], [-274.3 mm, 62.8 mm], [-291.0 mm, 72.2 mm], [-306.3 mm, 83.9 mm], [-318.4 mm, 95.4 mm], [-326.0 mm, 103.9 mm], [-328.6 mm, 104.0 mm]])) }
+  flap_plane = extrude(flap_section, half_span * 2, both: true)
+  // end plates with a cut-away foot
+  sketch plate_side on yz(half_span - 2 mm) { plate = polygon([[150 mm, 74 mm], [-330 mm, 128 mm], [-346 mm, -40 mm], [-262 mm, -168 mm], [-20 mm, -150 mm], [150 mm, -52 mm]], corner: [22 mm, 26 mm, 40 mm, 34 mm, 50 mm, 26 mm]) }
+  plate = extrude(plate_side, 11 mm)
+  plate_rim = fillet(edges(plate.end), 3 mm)
+  other_plate = mirror(plate + plate_rim, across: yz)
+}

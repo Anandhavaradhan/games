@@ -1,0 +1,4 @@
+# Settings for the games site (GitHub Pages).
+# Apex Horizon's source is about 900 MB, close to the 1 GB a site may hold, and it is not a web page, so the site leaves it out.
+exclude:
+  - apex-horizon/source
