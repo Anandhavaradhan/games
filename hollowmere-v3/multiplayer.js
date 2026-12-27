@@ -19,7 +19,9 @@
 import { firebaseConfig } from './firebase-config.js';
 import { TabNamePersistence, storageBlocked as allStorageBlocked } from './tabcarry.js';
 
-const SDK = 'https://www.gstatic.com/firebasejs/12.19.0/';
+/* Google's own files (firebase 12.19.0), kept with the game so it opens with no internet. cloud.js and multiplayer.js
+   must import them from the same place, or the page would hold two separate sign-ins. */
+const SDK = './assets/lib/';
 /* Some phones / browsers block this site's storage ("Access is denied for this document").
    Firebase normally keeps the sign-in in storage and crashes with auth/internal-error when it
    can't, so we only hand it the kinds of storage that actually work here, and fall back to

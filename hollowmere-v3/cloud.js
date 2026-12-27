@@ -7,7 +7,9 @@
 import { firebaseConfig } from './firebase-config.js';
 import { TabNamePersistence, storageBlocked as allStorageBlocked } from './tabcarry.js';
 
-const SDK = 'https://www.gstatic.com/firebasejs/12.19.0/';
+/* Google's own files (firebase 12.19.0), kept with the game so it opens with no internet. cloud.js and multiplayer.js
+   must import them from the same place, or the page would hold two separate sign-ins. */
+const SDK = './assets/lib/';
 /* Some phones / browsers block this site's storage ("Access is denied for this document").
    Firebase normally keeps the sign-in in storage and crashes with auth/internal-error when it
    can't, so we only hand it the kinds of storage that actually work here, and fall back to
@@ -110,11 +112,11 @@ export async function loadPlayer(uid) {
   return snap.exists() ? snap.data() : null;
 }
 
-/* merge-writes the whole progress record; `live` is what the admin page shows as "in the house now" */
-export function savePlayer(uid, data, opts) {
+/* the whole progress record as it is written; `live` is what the admin page shows as "in the house now" */
+function playerDoc(data, create) {
   const d = Object.assign({}, data, { lastSeen: F.serverTimestamp() });
   if (d.live) d.live = Object.assign({}, d.live, { updatedAt: F.serverTimestamp() });
-  if (opts && opts.create) d.createdAt = F.serverTimestamp();
+  if (create) d.createdAt = F.serverTimestamp();
   /* combined legends are only ever added in the game, so they are added to what the account already
      holds instead of written over it: a second tab or device that has not seen a new one cannot wipe it */
   if (d.stats && Array.isArray(d.stats.combos)) {
@@ -135,7 +137,25 @@ export function savePlayer(uid, data, opts) {
     if (d.stats.skins.length) d.stats.skins = F.arrayUnion(...d.stats.skins);
     else delete d.stats.skins;
   }
-  return F.setDoc(F.doc(db, 'players', uid), d, { merge: true });
+  return d;
+}
+/* Saves an account by looking first: make(what the account holds now, or null) returns what it should hold, and
+   that is written only if nobody changed the account in between (otherwise make() is asked again). It fails at once
+   with no internet, and is never sent later on its own, so an old copy can never land on top of newer progress. */
+export function syncPlayer(uid, make) {
+  const ref = F.doc(db, 'players', uid);
+  return F.runTransaction(db, async tx => {
+    const s = await tx.get(ref), had = s.exists(), d = make(had ? s.data() : null);
+    tx.set(ref, playerDoc(d, !had), { merge: true });
+  });
+}
+/* the page is closing: only the "in the house now" light goes out; progress is already on the device */
+export function leaveHouse(uid) {
+  return F.setDoc(F.doc(db, 'players', uid), { live: { active: false, updatedAt: F.serverTimestamp() }, lastSeen: F.serverTimestamp() }, { merge: true });
+}
+/* creates a document once, however often it is sent (its id is made on the device, so a retry cannot double it) */
+function once(ref, data) {
+  return F.runTransaction(db, async tx => { if (!(await tx.get(ref)).exists()) tx.set(ref, data); });
 }
 /* a legend that left the account (gifted away) leaves its upgrade levels behind */
 export function dropUps(uid, ids, max) {
@@ -146,8 +166,8 @@ export function dropUps(uid, ids, max) {
 }
 
 /* one document per run (every death and every escape) */
-export function logRun(uid, run) {
-  return F.addDoc(F.collection(db, 'players', uid, 'runs'), Object.assign({}, run, { at: F.serverTimestamp() }));
+export function logRun(uid, run, id) {
+  return once(F.doc(db, 'players', uid, 'runs', id), Object.assign({}, run, { at: F.serverTimestamp() }));
 }
 
 /* ---------- LEADERBOARD: leaderboard/{uid}, one public entry per signed-in player ----------
@@ -285,6 +305,8 @@ export async function addEscape(uid, e, id) {
   const r = await F.addDoc(F.collection(db, BOARD), escapeDoc(uid, e));
   return r.id;
 }
+/* a solo escape, under an id made on the device */
+export const addSoloEscape = (uid, e, id) => once(F.doc(db, BOARD, id), escapeDoc(uid, e));
 /* this player's fastest solo escape on this game's board (any difficulty), or 0 if none */
 export async function myBestEscape(uid) {
   const snap = await F.getDocs(F.query(F.collection(db, BOARD), F.where('uid', '==', uid), F.where('team', '==', false)));
@@ -314,16 +336,19 @@ export async function escapeRank(time) {
    Only ACTIVE seconds (the game decides what counts). firestore.rules refuse any
    update that adds more seconds than real time has passed since the last one,
    so the total can never grow faster than the clock on the wall. */
-export async function loadPlaytime(uid) {
-  const snap = await F.getDoc(F.doc(db, 'playtime', uid));
-  return snap.exists() ? snap.data() : null;
-}
-export function savePlaytime(uid, name, seconds) {
-  return F.setDoc(F.doc(db, 'playtime', uid), {
-    name: String(name || 'Ghost').slice(0, 40),
-    seconds: Math.max(0, Math.floor(seconds)),
-    at: F.serverTimestamp()
+/* adds active seconds to this player's total. The rules refuse more seconds than have really passed since the last
+   write, so a long stretch played with no internet goes in as far as it can and `left` says what is still owed. */
+export async function addPlaytime(uid, name, add) {
+  const ref = F.doc(db, 'playtime', uid); let out = null;
+  await F.runTransaction(db, async tx => {
+    const s = await tx.get(ref), d = s.exists() ? s.data() : null;
+    const room = d && d.at && d.at.toMillis ? Math.max(0, Math.floor((Date.now() - d.at.toMillis()) / 1000)) : 100;
+    const n = Math.max(0, Math.min(Math.floor(add), room)), seconds = Math.floor((d && d.seconds) || 0) + n;
+    out = { seconds, added: n };
+    if (d && !n && d.name === name) return;
+    tx.set(ref, { name: String(name || 'Ghost').slice(0, 40), seconds, at: F.serverTimestamp() });
   });
+  return out;
 }
 export async function loadPlaytimeBoard(n) {
   const snap = await F.getDocs(F.query(F.collection(db, 'playtime'), F.orderBy('seconds', 'desc'), F.limit(n)));
@@ -434,6 +459,9 @@ export function watchGodPass(uid, cb) {
 }
 
 /* true when this account is listed in admins/{uid} (only the account itself can read that) */
+export async function adminState(uid) {   /* true, false, or null when it could not be asked */
+  try { return (await F.getDoc(F.doc(db, 'admins', uid))).exists(); } catch (e) { return null; }
+}
 export async function isAdmin(uid) {
   try { return (await F.getDoc(F.doc(db, 'admins', uid))).exists(); } catch (e) { return false; }
 }

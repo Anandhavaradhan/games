@@ -19,8 +19,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1,user-scalable=no">
 <title>HOLLOWMERE V3 — VAULT OF LEGENDS</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@400;500;600;700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<link href="assets/lib/fonts/fonts.css" rel="stylesheet">
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{width:100%;height:100%;overflow:hidden;background:#04050a;font-family:'IM Fell English',serif;color:#cfc8b8;
@@ -1077,13 +1076,15 @@ addEventListener('error',e=>{fatal('Error: '+(e.message||'unknown'));});
 addEventListener('unhandledrejection',e=>{fatal('Error: '+(e.reason&&e.reason.message||e.reason||'unknown'));});
 
 let THREE=null;
+/* kept with the game, so it opens with no internet; the web copies are only a spare */
 const CDNS=[
+ './assets/lib/three.module.min.js',
  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
  'https://unpkg.com/three@0.160.0/build/three.module.js',
  'https://esm.sh/three@0.160.0'
 ];
 for(const url of CDNS){try{THREE=await import(url);if(THREE&&THREE.WebGLRenderer)break;THREE=null;}catch(e){console.warn('CDN failed:',url,e);}}
-if(!THREE){fatal('Could not load three.js from any CDN. An internet connection is required.');throw new Error('three.js failed to load');}
+if(!THREE){fatal('Could not load the 3D engine. Check your internet and open the game again.');throw new Error('three.js failed to load');}
 
 /* light, air and camera live in look.js; without it the house still stands, just plainer */
 let LOOK=null;
@@ -1751,7 +1752,8 @@ const UPS_GONE=new Set();
 function saveNow(){
   /* a legend that has left this save (gifted away) takes its upgrades with it: whoever owns it next starts at level 0 */
   if(save.ups)Object.keys(save.ups).forEach(id=>{if(save.unlocked.indexOf(id)<0){delete save.ups[id];UPS_GONE.add(id);}});
-  try{store(saveKey).setItem(saveKey,JSON.stringify(save));}catch(e){}cloudSaveSoon();}
+  try{store(saveKey).setItem(saveKey,JSON.stringify(save));}catch(e){}
+  if(cloudUser){acctKeep();cloudSaveSoon();}}
 saveNow();
 const isUnlocked=id=>id==='god'?GOD.ok:(BYID[id]&&BYID[id].combo)?true:save.unlocked.indexOf(id)>=0;
 const isBound=id=>id==='god'?(GOD.on&&GOD.ok):(!(GOD.on&&GOD.ok)&&save.main===id);
@@ -4107,9 +4109,12 @@ function setGod(on,quiet){
    A lent GOD leaves by itself when its time is up, or at once if the admin takes it back; the player
    is then back on the skill they had bound (save.main never changed while GOD was on). */
 async function godCheck(){
-  if(!cloud||!cloudUser||cloudUser.anon||!cloud.isAdmin)return;
+  if(!acctLive())return;
   const uid=cloudUser.uid;
-  if(await cloud.isAdmin(uid)){if(cloudUser&&cloudUser.uid===uid){GOD.admin=true;godGrant(uid);}return;}
+  const a=await cloud.adminState(uid);
+  if(a===null)return;   /* could not be asked: whatever this device remembers stands for now */
+  if(a){if(cloudUser&&cloudUser.uid===uid){GOD.admin=true;godGrant(uid);}return;}
+  GOD.admin=false;
   if(!cloudUser||cloudUser.uid!==uid||typeof cloud.watchGodPass!=='function')return;
   godStop();
   GOD.passUnsub=cloud.watchGodPass(uid,p=>{if(!cloudUser||cloudUser.uid!==uid)return;godPass(uid,p);});
@@ -4134,7 +4139,7 @@ function godLeft(ms){const m=Math.max(1,Math.round(ms/60000)),h=Math.round(m/60)
   return m<60?m+' MIN':m<2880?h+(h===1?' HOUR':' HOURS'):d+' DAYS';}
 function godStop(){if(GOD.passUnsub){try{GOD.passUnsub();}catch(e){}GOD.passUnsub=null;}clearTimeout(GOD.timer);GOD.timer=0;}
 function godGrant(uid){
-  GOD.uid=uid;GOD.ok=true;
+  GOD.uid=uid;GOD.ok=true;if(REC){REC.god={admin:!!GOD.admin,until:GOD.until||0};acctKeep();}
   if(!GOD.c)GOD.c=godBuild();
   if(!BYID.god)BYID.god=GOD.c;   /* a skin now, so not in ROSTER / ORDER (the SKILLS tab) */
   let was=false;try{was=localStorage.getItem('hm_gd:'+uid)==='1';}catch(e){}
@@ -4144,6 +4149,7 @@ function godGrant(uid){
 /* keep: only the skill goes (a lent GOD ran out); without it, signing out also stops listening for one */
 function godDisable(keep){
   if(!keep){godStop();GOD.admin=false;}
+  if(REC&&REC.god){REC.god=null;acctKeep();}
   GOD.until=0;
   if(!GOD.ok&&!BYID.god)return;
   const wasOn=GOD.on;
@@ -8310,12 +8316,11 @@ if(pendingTotal()>0)setTimeout(function(){
   toast(pendingTotal()+' ETHER STILL HANGS UNCLAIMED — OPEN THE VAULT',4.5);},1200);
 /* =========================================================
    ACCOUNTS & PROGRESS TRACKING (cloud.js → Firebase)
-   Guests play exactly as before. Signing in moves this browser's progress into
-   a new account the first time; after that the account is the source of truth.
+   Guests play exactly as before. Once signed in, the account is kept on this device too (see THE ACCOUNT ON
+   THIS DEVICE), so the game opens signed in and plays with no internet; the two are merged when they meet.
    While you are in the house the game reports a live status every 30 seconds.
    ========================================================= */
 let acctOpen=false,acctTab='signin',acctMsg='',acctMsgOk=false,acctBusy=false,acctRenaming=false;
-let acctRetried=false;             /* an account load gets one automatic retry, then waits for "Try again" */
 let cloudState='loading';          /* loading | off | ready */
 let authUser=null,wantName=null,loadFailed=false,lastSync=0,syncBad=false,pendingUser=null,retryT=null;
 const acctPanel=$('acctPanel'),acctBody=$('acctBody');
@@ -8327,45 +8332,222 @@ function liveNow(){
     nightTime:Math.round(elapsed*10)/10,legend:pubLegend(),deathsTonight:deaths,runEther:RUN.ether,diff:runDiff,
     essence:Math.round(P.ess),hunted:state==='play'&&M.state==='chase'&&M.goneT<=0};
 }
+/* =========================================================
+   THE ACCOUNT ON THIS DEVICE (KP: "it should already be logged in when I start the game")
+   ACCT_KEY holds the uid of whoever is signed in here; ACCT_KEY:uid holds their account as this device last
+   knew it. The game opens from that copy straight away, with or without internet, and only then asks Firebase.
+     save  the account as played on this device
+     base  the same, as it stood when the account last answered. save minus base = what has not been sent yet
+     sent  copies on their way: if the answer was lost, the account's own mark (stats.sync) says which one landed
+     out   finished nights waiting to go up: runs (the night log) and esc (leaderboard entries)
+     pt    active seconds not on the time-played board yet
+     god   the keeper's skin, if this account had it (checked again as soon as there is internet)
+   What comes back from Firebase is merged, never swapped in: ether won here is ADDED to what the account holds,
+   so nights played offline and nights played on another device both count, once each. Only what is different
+   changes on screen.
+   ========================================================= */
+const ACCT_KEY='hollowmere_v3_acct';
+let REC=null;
+const DEV_ID=(()=>{const k='hollowmere_v3_dev',mk=()=>'d'+Math.random().toString(36).slice(2,10);
+  try{let v=localStorage.getItem(k);if(!/^d[a-z0-9]{1,10}$/.test(v||'')){v=mk();localStorage.setItem(k,v);}return v;}catch(e){return mk();}})();
+const jcopy=o=>JSON.parse(JSON.stringify(o));
+/* the account's progress in one plain, tidy object (whole seconds, so sums stay exact) */
+function acctSnap(s){const o=cleanSave(jcopy(s||save),false);o.stats.playTime=Math.round(o.stats.playTime);o.stats.activeTime=Math.round(o.stats.activeTime);
+  o.cmbPend=[];o.skinPend=[];return o;}
+const canon=v=>Array.isArray(v)?'['+v.map(canon).join()+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>k+':'+canon(v[k])).join()+'}':JSON.stringify(v);
+/* the order of these lists means nothing */
+const acctSame=(a,b)=>{const n=o=>canon(Object.assign({},o,{unlocked:o.unlocked.slice().sort(),skins:o.skins.slice().sort(),newsRead:o.newsRead.slice().sort(),
+  combos:o.combos.slice().sort((x,y)=>x.id<y.id?-1:1),pending:o.pending.slice().sort((x,y)=>x.l<y.l?-1:1),bty:Object.assign({},o.bty,{done:o.bty.done.slice().sort()})}));return n(a)===n(b);};
+/* srv + (mine - base): everything this device did since `base`, on top of what the account holds now */
+function acctMerge(base,mine,srv){
+  const o=cleanSave(jcopy(srv),false),add=(s,m,b,cap)=>Math.max(0,Math.min(cap||1e12,(s||0)+(m||0)-(b||0)));
+  const pick=k=>JSON.stringify(mine[k])!==JSON.stringify(base[k])?mine[k]:srv[k];
+  o.ether=add(srv.ether,mine.ether,base.ether,1e7);o.ash=add(srv.ash,mine.ash,base.ash,1e7);o.escapes=add(srv.escapes,mine.escapes,base.escapes);
+  STAT_KEYS.forEach(k=>{if(k!=='bestTime3'&&k!=='story')o.stats[k]=add(srv.stats[k],mine.stats[k],base.stats[k]);});
+  o.stats.story=Math.max(srv.stats.story||0,mine.stats.story||0);
+  o.stats.bestTime3=Math.min(srv.stats.bestTime3||Infinity,mine.stats.bestTime3||Infinity);if(!isFinite(o.stats.bestTime3))o.stats.bestTime3=0;
+  o.stats.legendRuns={};new Set(Object.keys(srv.stats.legendRuns).concat(Object.keys(mine.stats.legendRuns))).forEach(id=>{
+    const n=add(srv.stats.legendRuns[id],mine.stats.legendRuns[id],base.stats.legendRuns[id]);if(n)o.stats.legendRuns[id]=n;});
+  /* a legend leaves only if it was given away on one side */
+  const has=(s,id)=>s.unlocked.indexOf(id)>=0;
+  o.unlocked=srv.unlocked.concat(mine.unlocked.filter(id=>!has(srv,id))).filter(id=>has(srv,id)&&has(mine,id)||!has(base,id));
+  /* bought things only ever add up */
+  mine.combos.forEach(x=>{const h=o.combos.find(y=>y.id===x.id);
+    if(h){if(x.p.length>h.p.length)h.p=x.p.slice();}
+    else if(o.combos.length<COMBO_LIMIT&&!o.combos.some(y=>comboKey(y.p)===comboKey(x.p)))o.combos.push({id:x.id,p:x.p.slice()});});
+  o.combos.forEach(x=>x.p.forEach(id=>{if(!has(o,id))o.unlocked.push(id);}));
+  o.ups={};[srv.ups,mine.ups].forEach(u=>Object.keys(u).forEach(id=>{if(has(o,id))o.ups[id]=Math.max(o.ups[id]||0,u[id]);}));
+  const join=(a,b)=>a.concat(b.filter(x=>a.indexOf(x)<0));
+  o.skins=join(srv.skins,mine.skins);o.newsRead=join(srv.newsRead,mine.newsRead).slice(-NEWS_KEEP);
+  /* ether waiting to be claimed */
+  const amt=(s,l)=>s.pending.reduce((n,e)=>n+(e.l===l?e.n:0),0);
+  o.pending=join(srv.pending.map(e=>e.l),mine.pending.map(e=>e.l)).filter((l,i,a)=>a.indexOf(l)===i)
+    .map(l=>({l,n:add(amt(srv,l),amt(mine,l),amt(base,l))})).filter(e=>e.n>0).slice(0,20);
+  o.lastDay=srv.lastDay>mine.lastDay?srv.lastDay:mine.lastDay;
+  if(mine.bty.d===srv.bty.d){o.bty={d:srv.bty.d,p:Object.assign({},srv.bty.p),done:join(srv.bty.done,mine.bty.done)};
+    Object.keys(mine.bty.p).forEach(id=>{o.bty.p[id]=Math.max(o.bty.p[id]||0,mine.bty.p[id]);});}
+  else o.bty=jcopy(mine.bty.d>srv.bty.d?mine.bty:srv.bty);
+  /* choices: the one changed on this device wins, otherwise the account's */
+  o.music=pick('music');o.main=pick('main');o.skin=pick('skin');o.tskin=pick('tskin');
+  return acctSnap(o);
+}
+
+function acctRead(uid){try{const r=JSON.parse(localStorage.getItem(ACCT_KEY+':'+uid)||'null');
+  if(!r||r.v!==1||r.uid!==uid||!r.save||!r.base)return null;
+  return {v:1,uid,me:Object.assign({name:'',email:'',provider:''},r.me),save:cleanSave(r.save,false),base:acctSnap(r.base),
+    sent:(Array.isArray(r.sent)?r.sent:[]).filter(x=>x&&x.t&&x.s).map(x=>({t:String(x.t),s:acctSnap(x.s)})),
+    out:{runs:(r.out&&Array.isArray(r.out.runs)&&r.out.runs)||[],esc:(r.out&&Array.isArray(r.out.esc)&&r.out.esc)||[]},
+    pt:{base:r.pt&&r.pt.base>0?r.pt.base:null,pend:Math.max(0,+(r.pt&&r.pt.pend)||0)},god:r.god||null};}catch(e){return null;}}
+/* the copy older versions of the game left: enough to open the account at once the first time too */
+function acctOld(u){let raw=null;try{raw=JSON.parse(localStorage.getItem(LS_KEY+':'+u.uid)||'null');}catch(e){}
+  if(!raw||!raw.stats)return null;const s=cleanSave(raw,false);return acctNew(u,s,acctSnap(s));}
+const acctNew=(u,s,base)=>({v:1,uid:u.uid,me:{name:u.name,email:u.email||'',provider:u.provider||''},save:s,base,sent:[],out:{runs:[],esc:[]},pt:{base:null,pend:0},god:null});
+function acctKeep(){
+  if(!REC||!cloudUser||REC.uid!==cloudUser.uid)return;
+  REC.save=save;REC.me={name:cloudUser.name,email:cloudUser.email||'',provider:cloudUser.provider||'',ok:!!cloudUser.unameOk,ren:!!cloudUser.renamed};
+  REC.pt={base:ptBase,pend:Math.round(ACT.pend)};
+  try{localStorage.setItem(ACCT_KEY+':'+REC.uid,JSON.stringify(REC));localStorage.setItem(ACCT_KEY,REC.uid);}catch(e){}
+}
+const acctOwes=()=>!!REC&&(REC.out.runs.length+REC.out.esc.length>0||!acctSame(acctSnap(),REC.base));
+/* the account changed on both sides at once (a gift): not something this device still has to send */
+function acctShift(f){if(REC)[REC.base].concat(REC.sent.map(x=>x.s)).forEach(f);}
+/* put this device's copy of an account on */
+function acctEnter(r,u){
+  REC=r;cloudUser=Object.assign({},u,{name:r.me.name||u.name,email:u.email||r.me.email,provider:u.provider||r.me.provider});
+  if(r.me.ok)cloudUser.unameOk=true;if(r.me.ren)cloudUser.renamed=true;
+  acctIn=true;loadFailed=false;saveKey=LS_KEY+':'+u.uid;ptBase=r.pt.base;ACT.pend=r.pt.pend;lastSync=0;syncBad=false;
+  replaceSave(r.save);newsBadge();
+  const g=r.god;if(g&&(g.admin||g.until>Date.now())){GOD.admin=!!g.admin;GOD.until=g.until||0;godGrant(u.uid);if(!g.admin)godPass(u.uid,{until:g.until});}
+}
+/* Firebase has said this same account is signed in, so it may be read and written */
+const acctLive=()=>!!(cloud&&cloudUser&&authUser&&!authUser.anon&&authUser.uid===cloudUser.uid);
+let svcFor='',linkBusy=false,wasAway=false;
+/* everything that needs the internet: check the account, send what is owed, then friends, gifts and boards */
+async function acctLink(){
+  if(linkBusy||!acctLive())return;
+  linkBusy=true;const uid=cloudUser.uid,here=()=>acctLive()&&cloudUser.uid===uid;
+  try{
+    const owed=acctOwes();
+    await cloudPush();
+    if(!here()||syncBad){if(syncBad)wasAway=true;return;}
+    if(!cloudUser.unameOk||svcFor!==uid)await ensureUsername();   /* every account has one unique username before it can post anywhere */
+    if(!here())return;
+    if(svcFor!==uid){
+      svcFor=uid;
+      /* V3's best night used to share stats.bestTime with V2. An account with no V3 best of its own yet
+         takes its fastest solo escape on the V3 board (V3 nights only), never V2's number. */
+      if(!save.stats.bestTime3)cloud.myBestEscape(uid).then(b=>{if(here()&&b>0&&(!save.stats.bestTime3||b<save.stats.bestTime3)){save.stats.bestTime3=b;saveNow();}})
+        .catch(e=>console.warn('V3 best night not read:',e));
+      giftStart();   /* gifts other players sent while you were away */
+      godCheck();}
+    socialStart();   /* friends, and what they can see of you */
+    const sent=await acctFlush();
+    await ptFlush(true);
+    if(wasAway){wasAway=false;if(owed||sent)toast('BACK ONLINE \u2014 YOUR PROGRESS IS IN YOUR ACCOUNT',3.2);}
+  }finally{linkBusy=false;renderAcct();}
+}
+/* nights finished earlier: the log, and the leaderboard. Each has an id made here, so none can go up twice. */
+let flushBusy=null;
+function acctFlush(){
+  if(flushBusy)return flushBusy;
+  if(!acctLive()||!REC||navigator.onLine===false)return Promise.resolve(0);
+  const r=REC,u=cloudUser;let n=0;
+  const each=async(list,send)=>{while(list.length&&acctLive()&&REC===r){const x=list[0];
+    try{await within(send(x),20000);}
+    catch(e){console.warn('Not sent yet:',e);if(!e||(e.code!=='permission-denied'&&e.code!=='invalid-argument'))return;x.no=1;}
+    list.shift();if(!x.no)n++;acctKeep();}};
+  flushBusy=(async()=>{
+    if(u.unameOk)await each(r.out.esc,x=>cloud.addSoloEscape(r.uid,Object.assign({},x.e,{name:u.name}),x.id));
+    await each(r.out.runs,x=>cloud.logRun(r.uid,x.r,x.id));
+    return n;})().finally(()=>{flushBusy=null;});
+  return flushBusy;
+}
+const within=(p,ms)=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Object.assign(new Error('timed out'),{code:'unavailable'})),ms);p.then(v=>{clearTimeout(t);ok(v);},e=>{clearTimeout(t);no(e);});});
+
+/* ---- saving to the account: read it, add what this device owes, write it back, in one step ---- */
+let pushing=null,pushNext=null,pushGen=0;
 function cloudPush(create){
-  if(!cloud||!cloudUser)return Promise.resolve();
-  clearTimeout(cloudTimer);cloudTimer=null;
+  if(!cloudUser)return Promise.resolve();
+  clearTimeout(cloudTimer);cloudTimer=null;acctKeep();
+  if(!acctLive())return Promise.resolve();
   /* a gift is being sent or collected: its own write changes ether / legends, so wait for it */
-  if(typeof GIFT!=='undefined'&&GIFT.busy){cloudSaveSoon();return Promise.resolve();}
-  const st=save.stats;
-  const data={name:cloudUser.name,email:cloudUser.email||'',provider:cloudUser.provider||'',
-    ether:save.ether,unlocked:save.unlocked.slice(),main:save.main,escapes:save.escapes,
-    pending:save.pending.map(e=>({l:e.l,n:e.n})),music:save.music,lastDay:save.lastDay,v:SAVE_V,
-    stats:Object.assign({},st,{playTime:Math.round(st.playTime),activeTime:Math.round(st.activeTime||0),legendRuns:Object.assign({},st.legendRuns),
-      combos:(save.combos||[]).map(x=>({id:x.id,p:x.p.slice()})),newsRead:(save.newsRead||[]).slice(),bty:{d:(save.bty&&save.bty.d)||'',p:Object.assign({},save.bty&&save.bty.p),done:((save.bty&&save.bty.done)||[]).slice()},ash:save.ash||0,ups:Object.keys(save.ups||{}).map(id=>id+':'+save.ups[id]),skins:(save.skins||['hollow']).slice(),skin:save.skin||'hollow',tskin:save.tskin||'t_bottle'}),
-    live:liveNow()};
-  if(!st.bestTime3)delete data.stats.bestTime3;   /* no V3 best yet: sign-in keeps looking for one on the V3 board */
-  const gone=Array.from(UPS_GONE).filter(id=>!(save.ups||{})[id]);
-  const sent=(save.cmbPend||[]).slice(),sentSk=(save.skinPend||[]).slice(),uid=cloudUser.uid;
-  return cloud.savePlayer(cloudUser.uid,data,{create:!!create})
-    .then(()=>{   /* the account has these combined legends (and skins) now */
-      if(!(sent.length||sentSk.length)||!cloudUser||cloudUser.uid!==uid)return;
-      save.cmbPend=(save.cmbPend||[]).filter(id=>sent.indexOf(id)<0);
-      save.skinPend=(save.skinPend||[]).filter(id=>sentSk.indexOf(id)<0);
-      try{store(saveKey).setItem(saveKey,JSON.stringify(save));}catch(e){}})
-    .then(()=>gone.length&&typeof cloud.dropUps==='function'?cloud.dropUps(cloudUser.uid,gone,UP_MAX).then(()=>gone.forEach(id=>UPS_GONE.delete(id))):0)
-    .then(()=>{lastSync=Date.now();syncBad=false;updateAcctLive();})
-    .catch(e=>{syncBad=true;console.warn('Progress sync failed:',e);updateAcctLive();});
+  if(GIFT.busy){cloudSaveSoon();return Promise.resolve();}
+  if(pushing)return pushNext||(pushNext=pushing.then(()=>{pushNext=null;return cloudPush();}));
+  pushing=pushOnce(create===true).catch(e=>console.warn('Progress sync failed:',e)).finally(()=>{pushing=null;});
+  return pushing;
 }
-function cloudSaveSoon(){if(!cloud||!cloudUser||cloudTimer)return;cloudTimer=setTimeout(()=>cloudPush(),2500);}
+async function pushOnce(create){
+  const r=REC,u=cloudUser,uid=u.uid,gen=++pushGen,mine=acctSnap(),tok=Math.random().toString(36).slice(2,12);
+  if(navigator.onLine===false){syncBad=true;wasAway=true;updateAcctLive();return;}
+  const name=u.name,ren=!!u.renamed;
+  r.sent=r.sent.slice(-2).concat({t:tok,s:mine});acctKeep();
+  let merged=null,srvName='';
+  const make=raw=>{
+    if(gen!==pushGen)throw new Error('a newer save has taken over');
+    srvName=raw&&raw.name?String(raw.name).slice(0,40):'';
+    if(!raw){if(!create)throw Object.assign(new Error('this account has no record'),{code:'hm/gone'});merged=mine;}
+    else{const srv=acctSnap(cleanSave(raw,false)),mark=raw.stats&&raw.stats.sync&&raw.stats.sync[DEV_ID],hit=r.sent.find(x=>x.t===mark);
+      merged=acctMerge(hit?hit.s:r.base,mine,srv);}
+    const st=merged.stats,p={};DAILY_IDS_SAVE.forEach(id=>{p[id]=merged.bty.p[id]||0;});   /* zeros too: a merge-write would keep yesterday's */
+    const data={name:ren||!srvName?name:srvName,email:u.email||'',provider:u.provider||'',
+      ether:merged.ether,main:merged.main,escapes:merged.escapes,
+      /* legends another version of the game knows and this one does not stay in the account */
+      unlocked:merged.unlocked.concat(((raw&&Array.isArray(raw.unlocked)&&raw.unlocked)||[]).filter(id=>typeof id==='string'&&!BYID[id])).slice(0,64),
+      pending:merged.pending,music:merged.music,lastDay:merged.lastDay,v:SAVE_V,
+      stats:Object.assign({},st,{legendRuns:Object.assign({},st.legendRuns),combos:merged.combos,newsRead:merged.newsRead,
+        bty:{d:merged.bty.d,p,done:merged.bty.done},ash:merged.ash,ups:Object.keys(merged.ups).map(id=>id+':'+merged.ups[id]),
+        skins:merged.skins,skin:merged.skin,tskin:merged.tskin,sync:{[DEV_ID]:tok}}),
+      live:liveNow()};
+    if(!st.bestTime3)delete data.stats.bestTime3;   /* no V3 best yet: acctLink keeps looking for one on the V3 board */
+    return data;};
+  try{
+    await within(cloud.syncPlayer(uid,make),20000);
+    if(REC!==r||cloudUser!==u){r.base=mine;r.sent=[];return;}
+    r.sent=[];
+    /* the account's answer. Anything new in it (another device, a gift, the keeper) comes in now, but never in the middle of a night */
+    if(acctSame(merged,mine))r.base=mine;
+    else if(state==='play'||state==='caught')r.base=mine;
+    else{const next=acctMerge(mine,acctSnap(),merged);r.base=merged;if(!acctSame(next,acctSnap()))replaceSave(next);}
+    if(ren&&u.name===name)u.renamed=false;
+    else if(!u.renamed&&srvName&&srvName!==u.name){u.name=srvName;svcFor='';}
+    save.cmbPend=[];save.skinPend=[];
+    lastSync=Date.now();syncBad=false;
+    try{localStorage.setItem(saveKey,JSON.stringify(save));}catch(e){}
+    acctKeep();
+    const gone=Array.from(UPS_GONE).filter(id=>!(save.ups||{})[id]);
+    if(gone.length)await within(cloud.dropUps(uid,gone,UP_MAX),20000).then(()=>gone.forEach(id=>UPS_GONE.delete(id))).catch(()=>{});
+  }catch(e){
+    pushGen++;   /* if it is still on its way, it must not act on old news */
+    if(e&&e.code==='hm/gone'&&REC===r&&cloudUser===u){acctGone();return;}
+    syncBad=true;wasAway=true;console.warn('Progress sync failed:',e);
+  }
+  updateAcctLive();
+}
+/* the keeper removed this account's record: it starts over, as a new one */
+function acctGone(){
+  const u=authUser;try{localStorage.removeItem(ACCT_KEY+':'+u.uid);localStorage.removeItem(LS_KEY+':'+u.uid);}catch(e){}
+  REC=null;acctLeave();authUser=u;acctIn=true;applyUser(u);
+}
+function cloudSaveSoon(){if(!cloudUser||cloudTimer)return;cloudTimer=setTimeout(()=>cloudPush(),2500);}
 function cloudLogRun(win){
-  if(!cloud||!cloudUser)return;
-  cloud.logRun(cloudUser.uid,{result:win?'escape':'death',diff:runDiff,nightTime:Math.round(elapsed*10)/10,legend:pubLegend(),
-    embers:got,memories:shardsFound,ether:RUN.ether,deathsTonight:deaths,seen:!!RUN.spotted,floor:FLOOR_NAMES[P.floor]||''})
-    .catch(e=>console.warn('Run log failed:',e));
-  cloudPush();
+  if(!cloudUser||!REC)return;
+  REC.out.runs.push({id:rid(),r:{result:win?'escape':'death',diff:runDiff,nightTime:Math.round(elapsed*10)/10,legend:pubLegend(),
+    embers:got,memories:shardsFound,ether:RUN.ether,deathsTonight:deaths,seen:!!RUN.spotted,floor:FLOOR_NAMES[P.floor]||''}});
+  REC.out.runs=REC.out.runs.slice(-200);
+  cloudPush().then(()=>{if(!syncBad)acctFlush();});
 }
+const rid=()=>{const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<20;i++)s+=c[Math.random()*c.length|0];return s;};
 /* a live heartbeat while you are in the house, and a last word when the tab hides */
 setInterval(()=>{if(cloudUser&&!document.hidden&&(state==='play'||state==='caught'||state==='dead'))cloudPush();},30000);
 document.addEventListener('visibilitychange',()=>{if(cloudUser)cloudPush();});
-addEventListener('pagehide',()=>{if(cloudUser)cloudPush();});
+addEventListener('pagehide',()=>{if(cloudUser){acctKeep();if(acctLive())cloud.leaveHouse(cloudUser.uid).catch(()=>{});}});
+/* no internet: keep playing, and look for it again by itself */
+addEventListener('online',()=>{setTimeout(acctLink,800);});
+addEventListener('offline',()=>{if(cloudUser){syncBad=true;wasAway=true;acctKeep();updateAcctLive();}});
+setInterval(()=>{if(!document.hidden&&acctLive()&&navigator.onLine!==false&&(syncBad||svcFor!==cloudUser.uid||(REC&&REC.out.runs.length+REC.out.esc.length)))acctLink();},15000);
 
 function replaceSave(next){
+  const tune=save.music;
   Object.keys(save).forEach(k=>{delete save[k];});
   Object.assign(save,next);
   comboSync(save.combos);
@@ -8377,7 +8559,7 @@ function replaceSave(next){
   if(typeof dressAllTrinkets==='function')dressAllTrinkets();
   if(vaultOpen)renderVault();
   if(settingsOpen)syncSetUI();
-  UIM.want=null;uiMusicTick();
+  if(save.music!==tune){UIM.want=null;uiMusicTick();}
 }
 function onCloudUser(u){
   if(u&&u.anon)u=null;   /* a co-op guest's temporary id is not an account */
@@ -8387,6 +8569,8 @@ function onCloudUser(u){
   /* a guest signing in now: their time so far goes to the guest total first */
   else if(u&&!acctIn)guestFlush(true);
   authUser=u;acctIn=!!u;
+  /* the account this device already opened from its own copy: nothing to swap, just check it */
+  if(u&&cloudUser&&u.uid===cloudUser.uid){pendingUser=null;applyUser(u);return;}
   /* never swap saves in the middle of a run; it happens when the run ends */
   /* (in co-op the night starts on a shared clock, often before the account has loaded, so the account
      goes in at once — otherwise the team's escape could not be posted under it) */
@@ -8394,96 +8578,66 @@ function onCloudUser(u){
   applyUser(u);
 }
 function applyPendingUser(){if(pendingUser){const pu=pendingUser;pendingUser=null;applyUser(pu.u);}}
+/* this device lets go of the account. What it still owes stays here, and is added when that account signs in again */
+function acctLeave(){
+  clearTimeout(cloudTimer);cloudTimer=null;
+  if(REC&&cloudUser){acctKeep();if(!acctOwes()&&!REC.sent.length)try{localStorage.removeItem(ACCT_KEY+':'+REC.uid);}catch(e){}}
+  try{localStorage.removeItem(ACCT_KEY);}catch(e){}
+  REC=null;pushGen++;svcFor='';wasAway=false;syncBad=false;
+  socialStop();giftStop();godDisable();cloudUser=null;saveKey=LS_KEY;ptReset();
+  replaceSave(newGuestSave());newsBadge();
+}
 async function applyUser(u){
   clearTimeout(retryT);
   if(u&&!cloudUser)guestFlush(true);   /* a guest signing in: their guest time so far goes to the guest total */
-  if(u&&cloudUser&&u.uid===cloudUser.uid){cloudUser=Object.assign(cloudUser,{email:u.email,provider:u.provider});renderAcct();return;}
+  if(u&&cloudUser&&u.uid===cloudUser.uid){Object.assign(cloudUser,{email:u.email||cloudUser.email,provider:u.provider});renderAcct();acctLink();return;}
   if(!u){
     loadFailed=false;
-    if(cloudUser){
-      clearTimeout(cloudTimer);cloudTimer=null;
-      socialStop();giftStop();godDisable();cloudUser=null;saveKey=LS_KEY;ptReset();
-      replaceSave(newGuestSave());newsBadge();
-      toast('SIGNED OUT \u2014 PLAYING AS A GUEST',2.6);
-    }
+    if(cloudUser){acctLeave();toast('SIGNED OUT \u2014 PLAYING AS A GUEST',2.6);}
     renderAcct();return;
   }
+  if(cloudUser)acctLeave();
+  /* this device has a copy: in at once, and check it with Firebase behind the scenes */
+  const kept=acctRead(u.uid)||acctOld(u);
+  if(kept){acctEnter(kept,u);acctKeep();renderAcct();acctLink();return;}
   acctBusy=true;renderAcct();
   let data=null,loaded=false;
   try{data=await cloud.loadPlayer(u.uid);loaded=true;}catch(e){console.warn('Could not load account:',e);}
   acctBusy=false;
+  if(!authUser||authUser.uid!==u.uid){renderAcct();return;}
   if(!loaded){
     /* do not touch the account until it has been read: keep playing as a guest and retry */
     loadFailed=true;renderAcct();
-    if(acctRetried)return;         /* second failure: stay a guest until "Try again" */
-    acctRetried=true;
-    retryT=setTimeout(()=>{if(authUser&&authUser.uid===u.uid&&!cloudUser)applyUser(u);},15000);
+    retryT=setTimeout(()=>{if(authUser&&authUser.uid===u.uid&&!cloudUser&&state!=='play'&&state!=='caught')applyUser(u);},15000);
     return;
   }
-  loadFailed=false;acctRetried=false;
   const isNew=!data;
-  const next=data?cleanSave(data,false):cleanSave(guestToAccount(cleanSave(readLocal(LS_KEY),true)),false);
+  const next=data?cleanSave(data,false):cleanSave(guestToAccount(cleanSave(readLocal(LS_KEY),true)),false),base=acctSnap(next);
   /* news read before signing in stays read */
   newsReadIds().forEach(id=>{if(next.newsRead.indexOf(id)<0)next.newsRead.push(id);});
-  /* today's bounties worked at before signing in count too (never a guest's: nothing a guest did counts) */
-  if(!isGuestSave()&&save.bty&&save.bty.d===todayKey()){
-    if(next.bty.d!==save.bty.d)next.bty={d:save.bty.d,p:{},done:[]};
-    Object.keys(save.bty.p).forEach(id=>{next.bty.p[id]=Math.max(next.bty.p[id]||0,save.bty.p[id]);});
-    save.bty.done.forEach(id=>{if(next.bty.done.indexOf(id)<0)next.bty.done.push(id);});}
-  /* upgrades bought on this device whose save had not reached the account when the game was closed:
-     this device's copy of the account has a higher level, so it wins (and so does the ash it had left) */
-  if(data){const mine=readLocal(LS_KEY+':'+u.uid);
-    if(mine&&mine.ups&&typeof mine.ups==='object'){let ahead=false;
-      Object.keys(mine.ups).forEach(id=>{const l=mine.ups[id]|0;
-        if(l>(next.ups[id]||0)&&l<=UP_MAX&&next.unlocked.indexOf(id)>=0&&BYID[id]&&!BYID[id].combo){next.ups[id]=l;ahead=true;}});
-      if(ahead&&typeof mine.ash==='number'&&isFinite(mine.ash))next.ash=Math.max(0,Math.min(next.ash,Math.floor(mine.ash)));}
-    /* combined legends made or grown on this device whose save had not reached the account when the game was
-       closed or left: they are put back (with the ether this device had left after paying for them), and are
-       sent to the account straight away below */
-    if(mine&&Array.isArray(mine.cmbPend)&&mine.cmbPend.length){const mc=cleanSave(mine,false);let back=false;
-      mc.cmbPend.forEach(id=>{const x=mc.combos.find(y=>y.id===id);if(!x)return;
-        const have=next.combos.find(y=>y.id===id);
-        if(have&&have.p.length>=x.p.length)return;
-        if(next.combos.some(y=>y.id!==id&&comboKey(y.p)===comboKey(x.p)))return;
-        if(!have&&next.combos.length>=COMBO_LIMIT)return;
-        if(have)have.p=x.p.slice();else next.combos.push({id:x.id,p:x.p.slice()});
-        x.p.forEach(l=>{if(next.unlocked.indexOf(l)<0)next.unlocked.push(l);});
-        if(next.cmbPend.indexOf(id)<0)next.cmbPend.push(id);back=true;});
-      if(back){next.ether=Math.max(0,Math.min(next.ether,mc.ether));
-        if(next.combos.some(y=>y.id===mine.main))next.main=mine.main;}}
-    /* skins bought on this device that had not reached the account: put back, with the ether this device had left */
-    if(mine&&Array.isArray(mine.skinPend)&&mine.skinPend.length){const mc=cleanSave(mine,false);let back=false;
-      mc.skinPend.forEach(id=>{if(next.skins.indexOf(id)>=0)return;next.skins.push(id);
-        if(next.skinPend.indexOf(id)<0)next.skinPend.push(id);back=true;});
-      if(back){next.ether=Math.max(0,Math.min(next.ether,mc.ether));if(next.skins.indexOf(mc.skin)>=0)next.skin=mc.skin;if(next.skins.indexOf(mc.tskin)>=0)next.tskin=mc.tskin;}}}
-  /* V3's best night used to share stats.bestTime with V2. An account with no V3 best of its own yet
-     takes its fastest solo escape on the V3 board (V3 nights only), never V2's number. */
-  if(data&&!(data.stats&&data.stats.bestTime3>0)&&typeof cloud.myBestEscape==='function'){
-    try{const b=await cloud.myBestEscape(u.uid);if(b>0&&(!next.stats.bestTime3||b<next.stats.bestTime3))next.stats.bestTime3=b;}
-    catch(e){console.warn('V3 best night not read:',e);}}
   if(wantName&&wantName.uid===u.uid)u.name=wantName.name;
   else if(data&&data.name)u.name=String(data.name).slice(0,40);
   /* progress moves, it is not copied: the guest slot in this browser starts fresh */
   if(isNew){const g=freshSave();g.music=next.music;try{sessionStorage.setItem(LS_KEY,JSON.stringify(g));}catch(e){}}
-  cloudUser=u;saveKey=LS_KEY+':'+u.uid;
-  replaceSave(next);
-  try{localStorage.setItem(saveKey,JSON.stringify(save));}catch(e){}
-  newsBadge();
-  await cloudPush(isNew);
-  await ensureUsername();   /* every account has one unique username before it can post anywhere */
-  ptLoad();      /* this player's entry on the most-time-played board */
-  socialStart(); /* friends, and what they can see of you */
-  giftStart();   /* gifts other players sent while you were away */
-  godCheck();
+  acctEnter(acctNew(u,next,base),u);acctKeep();
+  if(isNew)await cloudPush(true);
+  await acctLink();
   toast((isNew?'ACCOUNT CREATED \u2014 ':'WELCOME BACK \u2014 ')+u.name.toUpperCase(),2.8);
   renderAcct();
+}
+/* the very first thing: whoever was signed in here is signed in now, before Firebase has even loaded */
+function acctBoot(){
+  let uid='';try{uid=localStorage.getItem(ACCT_KEY)||'';}catch(e){}
+  const r=uid&&acctRead(uid);if(!r)return;
+  try{acctEnter(r,{uid,name:r.me.name,email:r.me.email,provider:r.me.provider,anon:false});renderAcct();}
+  catch(e){console.warn('This device\u2019s copy of the account could not be opened:',e);}
 }
 
 function fmtDur(sec){sec=Math.round(sec||0);const h=Math.floor(sec/3600),m=Math.floor(sec/60)%60;
   return h?h+'h '+m+'m':(m?m+'m':sec+'s');}
 function syncText(){
-  if(syncBad)return ['Not synced yet \u2014 kept on this device and retried automatically',true];
-  if(!lastSync)return ['Connecting to your account\u2026',false];
+  if(syncBad)return ['No connection \u2014 you can keep playing. Your progress is safe on this device and goes to your account when the internet is back',true];
+  if(!lastSync)return ['Checking your account for anything new\u2026',false];
   const ago=Math.round((Date.now()-lastSync)/1000);
   return ['Saved to your account '+(ago<5?'just now':ago<60?ago+'s ago':Math.round(ago/60)+' min ago'),false];
 }
@@ -8498,8 +8652,8 @@ function syncText(){
    'invalid' (not an allowed name), 'failed' (the database could not be reached or refused) */
 let unameWhy='',unameErr='',unameTries=0,unameRetryT=null;
 async function ensureUsername(){
-  if(!cloud||!cloudUser||cloudUser.anon)return;
-  const u=cloudUser,cur=String(u.name||'');
+  if(!acctLive())return;
+  const u=cloudUser,had=!!u.unameOk,cur=String(u.name||'');
   let failed=false,owner=null;
   clearTimeout(unameRetryT);
   try{
@@ -8513,13 +8667,13 @@ async function ensureUsername(){
         await cloud.claimUsername(u.uid,want,null);
         u.unameOk=true;
         if(want!==cur){
-          u.name=want;await cloudPush();
+          u.name=want;u.renamed=true;await cloudPush();
           cloud.renameEscapes(u.uid,want,cur).catch(e=>console.warn('Escape rename failed:',e));
           setTimeout(()=>toast('YOUR USERNAME IS '+want.toUpperCase(),3.5),3000);}
         unameWhy='';unameTries=0;updateAcctLine();
         return;}}
   }catch(e){console.warn('Username check failed:',e);failed=true;unameErr=(e&&e.code)||(e&&e.message)||'unknown';}
-  if(cloudUser!==u)return;
+  if(cloudUser!==u||(failed&&had))return;   /* it was theirs last time: a check that could not run changes nothing */
   u.unameOk=false;
   if(failed){
     /* the database could not be reached or refused: not this player's fault, so try again by itself */
@@ -8546,9 +8700,9 @@ function updateAcctLine(){
   const tb=$('titleAccount');if(tb)tb.style.display=cloudState==='off'?'none':'';
   ['titleBoard','btnBoardW','titleFriends'].forEach(id=>{const b=$(id);if(b)b.style.display=cloudState==='off'?'none':'';});
   const el=$('acctLine');if(!el)return;
-  if(cloudState==='off'){el.textContent='';return;}
+  if(cloudState==='off'&&!cloudUser){el.textContent='';return;}
   el.innerHTML=cloudUser?'Signed in as <b>'+escHTML(cloudUser.name)+'</b>'
-    +(cloudUser.unameOk===false?(unameWhy==='failed'?' \u2014 checking your username\u2026':' \u2014 <b style="color:#ffbe6f">choose a username in ACCOUNT</b>'):''):
+    +(cloudUser.unameOk===false?(unameWhy==='failed'?' \u2014 checking your username\u2026':' \u2014 <b style="color:#ffbe6f">choose a username in ACCOUNT</b>'):syncBad?' \u2014 no internet, progress is saved here for now':''):
     (authUser&&loadFailed?'Signed in \u2014 reconnecting\u2026':'Playing as a guest \u2014 progress lasts until you close the game');
 }
 function updateAcctLive(){
@@ -8562,12 +8716,12 @@ function renderAcct(){
   if(!acctOpen)return;
   const msg='<div class="acerr'+(acctMsgOk?' ok':'')+'" id="acMsg">'+escHTML(acctMsg)+'</div>';
   let h='';
-  if(cloudState==='loading'){
+  if(cloudState==='loading'&&!cloudUser){
     h='<p class="acnote">Reaching the ledger\u2026</p>';
-  }else if(cloudState==='off'){
+  }else if(cloudState==='off'&&!cloudUser){
     h='<p class="acnote">Accounts are not switched on for this copy of the game, so progress stays in this browser.</p>'
      +'<p class="acnote" style="margin-top:10px;font-size:12px">Owner: fill in firebase-config.js (see SETUP.md). Accounts also need the site to be served over http(s), not opened as a file.</p>';
-  }else if(acctBusy){
+  }else if(acctBusy&&(!cloudUser||authKnown)){
     h='<p class="acnote">Opening your record\u2026</p>';
   }else if(cloudUser){
     const st=save.stats;
@@ -8611,7 +8765,7 @@ function renderAcct(){
 }
 function setAcctMsg(t,ok){acctMsg=t||'';acctMsgOk=!!ok;const el=$('acMsg');if(el){el.textContent=acctMsg;el.classList.toggle('ok',acctMsgOk);}}
 function openAcct(){if(acctOpen)return;closeNews();
-  if(cloudUser&&cloudUser.unameOk===false&&unameWhy==='failed'){unameTries=0;ensureUsername();}if(settingsOpen)closeSettings();acctOpen=true;acctMsg='';acctPanel.style.display='block';$('acctScrim').style.display='block';renderAcct();}
+  if(cloudUser&&cloudUser.unameOk===false&&unameWhy==='failed'){unameTries=0;ensureUsername();}if(settingsOpen)closeSettings();acctOpen=true;acctMsg='';acctPanel.style.display='block';$('acctScrim').style.display='block';renderAcct();cloudPush();}   /* and look for anything new from another device */
 function closeAcct(){if(!acctOpen)return;acctOpen=false;acctRenaming=false;acctPanel.style.display='none';$('acctScrim').style.display='none';acctMsg='';}
 $('acctScrim').addEventListener('click',e=>{e.stopPropagation();closeAcct();closeBoard();});
 async function acctAction(act,btn){
@@ -8635,12 +8789,12 @@ async function acctAction(act,btn){
       const u=await cloud.signUpEmail(name,email,pass);
       /* the sign-in event can land before or after the name is saved to the profile */
       if(u){wantName={uid:u.uid,name:name};
-        if(cloudUser&&cloudUser.uid===u.uid){cloudUser.name=wantName.name;cloudPush();renderAcct();}}
+        if(cloudUser&&cloudUser.uid===u.uid){cloudUser.name=wantName.name;cloudUser.renamed=true;cloudPush();renderAcct();}}
     }
     else if(act==='reset'){
       if(!email){setAcctMsg('Type your email above first, then tap "Forgot password?".');return;}
       await cloud.resetPassword(email);setAcctMsg('A reset link is on its way to '+email+'.',true);}
-    else if(act==='signout'){busy(true);if(cloudUser)await cloudPush();await cloud.signOut();}
+    else if(act==='signout'){busy(true);if(cloudUser)await Promise.race([cloudPush(),new Promise(r=>setTimeout(r,5000))]);await cloud.signOut();}
     else if(act==='rename'){acctRenaming=true;renderAcct();const r=$('acRename');if(r){r.focus();r.select();}}
     else if(act==='savename'){
       const nm=val('acRename').replace(/\s+/g,' ').trim();
@@ -8652,9 +8806,9 @@ async function acctAction(act,btn){
       /* claim the new name and let go of the old one in a single write */
       const oldNm=cloudUser.name;
       await cloud.claimUsername(cloudUser.uid,nm,cloudUser.unameOk?cloudUser.name:null);
-      cloudUser.name=nm;cloudUser.unameOk=true;acctRenaming=false;unameWhy='';
+      cloudUser.name=nm;cloudUser.renamed=true;cloudUser.unameOk=true;acctRenaming=false;unameWhy='';
       await cloudPush();                                  /* players/{uid}.name */
-      if(ptLoaded)await ptRename();else await ptLoad();   /* their time-played entry */
+      await ptRename();   /* their time-played entry */
       cloud.renameEscapes(cloudUser.uid,nm,oldNm).catch(e=>console.warn('Escape rename failed:',e));   /* and their past escapes */
       if(SOC.friends.length)cloud.renameInFriends(cloudUser.uid,nm,SOC.friends.map(f=>f.uid));    /* and in each friend's list */
       if(SOC.net)socialPresence(true);else socialStart();
@@ -8739,8 +8893,13 @@ async function boardAfterEscape(nt,newBest){
   const dk=dk0,dn=DIFFS[dk].n;
   const entry={name:cloudUser.name,time:nt,legend:pubLegend(),deaths:deaths0,embers:got0,team:false,diff:dk};
   el.textContent='POSTING YOUR ESCAPE TO THE '+dn+' LEADERBOARD\u2026';
+  /* it is written down on the device first, so an escape made with no internet goes up later */
+  const mark={id:rid(),e:entry},rec=REC;rec.out.esc.push(mark);acctKeep();
+  /* a lost connection can take a while to admit it: say so after a few seconds, and keep trying behind */
+  await Promise.race([(async()=>{if(flushBusy)await flushBusy;await acctFlush();})(),new Promise(r=>setTimeout(r,syncBad?1500:7000))]);
+  if(rec.out.esc.indexOf(mark)>=0){el.textContent='ESCAPE SAVED \u2014 IT GOES ON THE '+dn+' LEADERBOARD WHEN THE INTERNET IS BACK';return;}
+  if(mark.no){el.textContent='';return;}
   try{
-    await cloud.addEscape(cloudUser.uid,entry);
     /* rank and personal best are counted within this difficulty only */
     let rank=0,best=false;
     try{const list=await cloud.loadEscapes(BOARD_SIZE,dk);
@@ -8909,7 +9068,7 @@ $('lbClose').addEventListener('click',e=>{e.stopPropagation();closeBoard();});
 const ACT_IDLE=15,ACT_STILL=20,ACT_STILL_R=CS*2.5,ACT_HIDE=15,ACT_FLAG=60;
 const ACT={last:0,lastInput:0,anchor:null,hideAt:0,flagUntil:0,secT:0,yaw0:0,inN:0,sig:[],cells:[],
   counting:false,why:'',pend:0};
-let ptBase=null,ptLoaded=false,ptBusy=false,ptLastWrite=0,ptLoadedFor=null;
+let ptBase=null,ptLoaded=false,ptBusy=false,ptLastWrite=0;
 function actInput(){ACT.lastInput=performance.now();ACT.inN++;}
 /* does seq repeat with some period p (2..maxP) on at least `need` of its steps? */
 function actPeriodic(seq,maxP,need){
@@ -8958,7 +9117,7 @@ function actTick(now){
   if(ACT.counting){
     save.stats.activeTime=(save.stats.activeTime||0)+rdt;
     if(!cloudUser&&!acctIn)GUEST.act+=rdt;
-    if(canPost()&&ptLoaded)ACT.pend+=rdt;}
+    if(canPost())ACT.pend+=rdt;}
   actNote();
 }
 function actNote(){
@@ -8969,37 +9128,27 @@ function actNote(){
 
 /* ---- this player's playtime entry ---- */
 function ptShown(){return canPost()&&ptBase!==null?ptBase+ACT.pend:(save.stats.activeTime||0);}
-function ptReset(){ptBase=null;ptLoaded=false;ptLoadedFor=null;ACT.pend=0;}
-async function ptLoad(){
-  if(!canPost())return;
-  const uid=cloudUser.uid;
-  try{const d=await cloud.loadPlaytime(uid);
-    if(!cloudUser||cloudUser.uid!==uid)return;
-    ptBase=d?Math.floor(d.seconds||0):null;ptLoaded=true;ptLoadedFor=uid;ACT.pend=0;
-    ptLastWrite=d?Date.now():0;
-    if(d&&d.name!==cloudUser.name)ptRename();}   /* the board shows the current username */
-  catch(e){console.warn('Playtime read failed:',e);}
-}
+function ptReset(){ptBase=null;ptLoaded=false;ptLastWrite=0;ACT.pend=0;}
+/* seconds wait in ACT.pend (kept on the device too) until the board has taken them */
+let ptNoBefore=0;
 async function ptFlush(force){
-  if(!canPost()||!ptLoaded||ptBusy||ptLoadedFor!==cloudUser.uid)return;
-  if(ACT.pend<(force?1:5))return;
-  if(ptBase!==null&&Date.now()-ptLastWrite<(force?12000:25000))return;
-  /* only seconds earned since the last write, and never more than the wall clock allows */
-  let add=Math.floor(ACT.pend);
-  if(ptBase===null)add=Math.min(add,100);
-  else add=Math.min(add,Math.floor((Date.now()-ptLastWrite)/1000));
-  if(add<1)return;
-  const uid=cloudUser.uid,next=(ptBase||0)+add;
+  if(!canPost()||!acctLive()||ptBusy||syncBad)return;
+  if(!force&&ACT.pend<5)return;
+  if(ptLoaded&&ACT.pend<1)return;
+  if(Date.now()-ptLastWrite<(force?12000:25000))return;
+  const uid=cloudUser.uid;
   ptBusy=true;
-  try{await cloud.savePlaytime(uid,cloudUser.name,next);
-    ptBase=next;ACT.pend=Math.max(0,ACT.pend-add);ptLastWrite=Date.now();}
-  catch(e){console.warn('Playtime save refused:',e);ACT.pend=0;ptLoaded=false;setTimeout(ptLoad,5000);}
+  try{const add=ptNoBefore?Math.min(ACT.pend,(Date.now()-ptNoBefore)/1000):ACT.pend;
+    const r=await within(cloud.addPlaytime(uid,cloudUser.name,add),20000);
+    if(!cloudUser||cloudUser.uid!==uid)return;
+    ptBase=r.seconds;ptLoaded=true;ACT.pend=Math.max(0,ACT.pend-r.added);ptLastWrite=Date.now();if(ptNoBefore)ptNoBefore=Date.now();acctKeep();}
+  /* refused: this device's clock is ahead, so from here only count from now on, and pay the rest off slowly */
+  catch(e){console.warn('Playtime not saved yet:',e);if(e&&e.code==='permission-denied')ptNoBefore=Date.now();ptLastWrite=Date.now();}
   finally{ptBusy=false;}
 }
-async function ptRename(){
-  if(!canPost()||!ptLoaded||ptBase===null)return;
-  try{await cloud.savePlaytime(cloudUser.uid,cloudUser.name,ptBase);ptLastWrite=Date.now();}catch(e){}
-}
+/* the board shows the current username */
+async function ptRename(){if(!canPost()||!acctLive())return;
+  try{const r=await cloud.addPlaytime(cloudUser.uid,cloudUser.name,0);ptBase=r.seconds;ptLoaded=true;}catch(e){}}
 setInterval(()=>ptFlush(false),30000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)ptFlush(true);});
 addEventListener('pagehide',()=>ptFlush(true));
@@ -9665,7 +9814,7 @@ function renderFriends(){
   if(!cloud)h='<p class="acnote">Friends need accounts switched on for this copy of the game.</p>';
   else if(!cloudUser)h='<p class="acnote">Sign in (the ACCOUNT button) to add friends. Guests are temporary and cannot have friends.</p>';
   else if(!cloudUser.unameOk)h='<p class="acnote">Choose a username in your account first — friends find you by it.</p>';
-  else if(!SOC.net)h='<p class="acnote">Reaching your friends…</p>';
+  else if(!SOC.net)h='<p class="acnote">'+(syncBad?'No internet. Your friends will be here when it is back.':'Reaching your friends…')+'</p>';
   else{
     h+='<div class="frsec">ADD A FRIEND</div>'
       +'<div class="fradd"><input class="acin" id="frName" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Their username"><span class="frbtn go" data-fr="send">SEND</span></div>'
@@ -9885,7 +10034,7 @@ import('./news.js').then(m=>{
 var GIFT={unsub:null,uid:'',busy:false,open:false,kind:'ether',to:'',amt:'',legend:'',msg:'',msgOk:false,done:{}};
 const GIFT_MAX=1000000;
 function giftStart(){
-  if(!cloud||!cloudUser||cloudUser.anon||WATCH||typeof cloud.watchGifts!=='function')return;
+  if(!acctLive()||WATCH)return;
   if(GIFT.uid===cloudUser.uid)return;
   giftStop();
   GIFT.uid=cloudUser.uid;
@@ -9905,7 +10054,7 @@ async function giftCollect(){
   const g=(GIFT.waiting||[]).find(x=>!GIFT.done[x.id]);
   if(!g)return;
   const me=cloudUser.uid;
-  GIFT.busy=true;GIFT.done[g.id]=1;
+  GIFT.busy=true;GIFT.done[g.id]=1;if(pushing)await pushing;
   let ether=0,ash=0,legend='',what='';
   if(g.kind==='legend'&&BYID[g.legend]&&!BYID[g.legend].combo&&g.legend!=='god'){
     if(save.unlocked.indexOf(g.legend)<0){legend=g.legend;what=BYID[g.legend].n;}
@@ -9915,6 +10064,7 @@ async function giftCollect(){
   try{
     await cloud.claimGift(me,g.id,ether,legend,ash);
     if(cloudUser&&cloudUser.uid===me){
+      acctShift(b=>{b.ether+=ether;b.ash=Math.min(1e7,b.ash+ash);if(legend&&b.unlocked.indexOf(legend)<0)b.unlocked.push(legend);});
       if(ether)save.ether+=ether;
       if(ash)save.ash=Math.min(1e7,(save.ash||0)+ash);
       if(legend&&save.unlocked.indexOf(legend)<0)save.unlocked.push(legend);
@@ -9992,9 +10142,10 @@ async function giftSend(){
     const what=c?c.n:n+' '+cur;
     if(!confirm('Give '+what+' to '+own.name+'?\n\nIf you gift it, you lose it. This cannot be undone.'))return;
     /* make sure the account holds what this device holds before paying from it */
-    GIFT.busy=false;await cloudPush();GIFT.busy=true;
+    GIFT.busy=false;await cloudPush();GIFT.busy=true;if(pushing)await pushing;
     if(syncBad){gfMsg('Your account is not synced yet. Try again in a moment.');return;}
     await cloud.sendGift(me,my,own.uid,own.name,c?'legend':cur,n,c?c.id:'');
+    acctShift(b=>{if(c)b.unlocked=b.unlocked.filter(id=>id!==c.id);else if(cur==='ash')b.ash=Math.max(0,b.ash-n);else b.ether=Math.max(0,b.ether-n);});
     if(c){
       const i=save.unlocked.indexOf(c.id);if(i>=0)save.unlocked.splice(i,1);
       if(save.main===c.id)setLegend(FIRST_GHOST);
@@ -10281,6 +10432,7 @@ if(DEBUG)window.__hm={get P(){return P;},get M(){return M;},get state(){return s
   get PUP(){return typeof PUP!=='undefined'?PUP:null;},
   get graceT(){return graceT;},setGrace(v){graceT=v;},updateHunters,respawn,triggerJumpscare,doDeath,settings,keys,setDiff(d){runDiff=d;}};
 if(DEBUG)Object.assign(window.__hm,{get HAUNT(){return HAUNT;},get SND(){return SND;},PER_FLOOR,STAIRHOLD,emberPools,REACH,FURN_CELLS,shards,localHunters,hideSpots0,get catchM(){return catchM;},HOUSE,ENG,trinkets,tryThrow,setYaw:v=>{camYaw=v;},DREAD,phantom,phantomStart,houseScare,DAILY,dailyDefs,btyToday,dailyAdd,openBty,doWin,doDeath,getSave:()=>save,setGot:v=>{got=v;},dressAllTrinkets,TSKINS,thrown});
+acctBoot();   /* everything it touches is ready now */
 window.__HM_BOOTED=true;
 /* arrived from freshNight: the short NIGHT FALLS screen instead of the whole title screen */
 if(!MP&&!WATCH&&QS.get('next')==='1'){showOv(nextOv);

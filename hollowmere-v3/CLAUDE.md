@@ -23,6 +23,16 @@ V2 and V3 share one Firebase project. Accounts, usernames, players/, friends and
 - Co-op: multiplayer.js maps `rooms`, `live`, `presence`, `watch` and `invites` to `*_v3` paths, so V2 and V3 players never meet in a room.
 - Both rules files (firestore.rules, database.rules.json) are kept identical in hollowmere-v2/ and hollowmere-v3/ and hold the rules for both games. Publish either copy.
 
+## Signed in at once, and offline (KP)
+Once signed in on a device, the game opens signed in before Firebase has answered, and solo nights work with no internet. See THE ACCOUNT ON THIS DEVICE in index.html.
+- Nothing the game needs to start may come from the web: three.js, the Firebase SDK and the fonts are in `assets/lib/`. cloud.js and multiplayer.js must import the SDK from the same place. The website itself still needs internet to open; the apps carry every file.
+- `REC` (localStorage `hollowmere_v3_acct:uid`) holds `save` and `base`, the save as the account last had it. `acctMerge(base,mine,srv)` adds what this device did to what the account holds now. A NEW SAVED FIELD must be handled there as well as in `cleanSave` and `pushOnce`: counts add up, bought things are a union, choices go to whoever changed them.
+- Every write of `players/{uid}` goes through `cloudPush` -> `cloud.syncPlayer` (a transaction: read, merge, write). Never `setDoc` progress: offline, Firestore would queue it and later write an old copy over newer progress.
+- `stats.sync[device]` marks the last save of each device that landed, so a save whose answer was lost is not counted twice. A write that changes the account and this device together (gifts) must also call `acctShift`.
+- Finished nights wait in `REC.out` under ids made on the device. The server's rules did not change.
+- `cloudUser` means "an account is open here"; `acctLive()` means Firebase agrees and it may be read or written.
+- Test with Google's emulators (firebase-tools 14, project `demo-hollowmere`): cut the connection, lose an answer, two devices at once.
+
 ## Dressing (looks only)
 The DRESSING block in index.html (search `DRESSING: the house's second pass`) adds trim, beams, rafters, sconces, rugs, doors ajar,
 clutter, webs, window shafts, cellar puddles and mist after the house is built. None of it joins the walking graph or blocks a cell.

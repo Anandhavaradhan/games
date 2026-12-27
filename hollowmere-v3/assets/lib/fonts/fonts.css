@@ -1,0 +1,7 @@
+/* Cormorant SC and IM Fell English, SIL Open Font License (see CREDITS.md). Kept here so the game looks right with no internet. */
+@font-face{font-family:'Cormorant SC';font-style:normal;font-weight:400;font-display:swap;src:url(cormorant-sc-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Cormorant SC';font-style:normal;font-weight:500;font-display:swap;src:url(cormorant-sc-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Cormorant SC';font-style:normal;font-weight:600;font-display:swap;src:url(cormorant-sc-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Cormorant SC';font-style:normal;font-weight:700;font-display:swap;src:url(cormorant-sc-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'IM Fell English';font-style:normal;font-weight:400;font-display:swap;src:url(im-fell-english-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'IM Fell English';font-style:italic;font-weight:400;font-display:swap;src:url(im-fell-english-latin-400-italic.woff2) format('woff2')}

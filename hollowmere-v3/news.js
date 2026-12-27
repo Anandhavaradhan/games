@@ -1,5 +1,4 @@
-/* ==================================================  },
-  {
+/* =========================================================
    HOLLOWMERE — NEWS INBOX
    What players read under NEWS on the title screen. Only things meant for players go here:
    new legends, new features, changes they will notice, fixes they asked for. Internal work
@@ -15,6 +14,15 @@
      body   plain text, a short paragraph or two (blank line between paragraphs). No HTML.
    ========================================================= */
 export const NEWS = [
+  {
+    id: '2026-12-27-v3-offline',
+    date: '2026-12-27',
+    tag: 'NEW',
+    title: 'Always signed in, even with no internet',
+    body: 'Once you have signed in on a device, the game opens with your account already there. It no longer waits to look you up: it checks quietly behind the scenes and only changes what is new.\n\n' +
+      'You can also play solo with no internet. Your ether, ash, escapes and leaderboard times are kept on your device and go to your account by themselves when the internet is back. If you played on another device in the meantime, both are added together.\n\n' +
+      'Co-op, friends, gifts and the leaderboards still need the internet.'
+  },
   {
     id: '2026-12-25-v3-ghost',
     date: '2026-12-25',
