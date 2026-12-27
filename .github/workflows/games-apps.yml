@@ -73,6 +73,11 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run dist
+      - name: Open every game
+        working-directory: apps/desktop
+        timeout-minutes: 7
+        continue-on-error: true
+        run: node smoke.mjs "dist/win-unpacked/Anandh Games.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: AnandhGames-exe
