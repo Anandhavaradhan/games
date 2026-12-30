@@ -47,7 +47,8 @@ func _physics_process(dt: float) -> void:
 	if _cool > 0.0 or dv < 2.0:
 		return
 	var st := PhysicsServer3D.body_get_direct_state(car.get_rid())
-	if st == null or st.get_contact_count() == 0:
+	var rail: bool = car.get("rail_hit") == true
+	if st == null or (st.get_contact_count() == 0 and not rail):
 		return
 	if dv < 5.5:
 		# a glancing touch: a scrape or a light knock, no marks
@@ -55,6 +56,10 @@ func _physics_process(dt: float) -> void:
 		_cool = 0.3
 		return
 	_sound(HIT_SOUNDS, clampf(-6.0 + dv * 0.6, -6.0, 4.0))
+	if rail:
+		hit(car.to_local(car.rail_p), car.global_transform.basis.inverse() * car.rail_n, dv)
+		_cool = 0.25
+		return
 	# strongest contact this step
 	var best := -1
 	var bi := 0.0

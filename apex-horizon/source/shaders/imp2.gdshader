@@ -11,12 +11,19 @@ uniform vec3 dry_col = vec3(0.4, 0.31, 0.17);
 uniform float snow_cover = 0.0;
 uniform float crisp = 0.0;
 uniform float wetness = 0.0;
+uniform float show_from = 0.0; // several patches drawn as one (the browser's list, tools/web/squeeze.py): each plant shows
+uniform float show_to = 0.0;   // only while the middle of its own patch is this far away; 0 = no patches joined
 varying vec3 ic; varying vec3 R; varying vec3 Z; varying vec2 q;
 void vertex() {
 	ic = INSTANCE_CUSTOM.rgb;
 	vec3 o = MODEL_MATRIX[3].xyz;
 	vec3 v = CAMERA_POSITION_WORLD - o; v.y = 0.0; v = normalize(v + vec3(1e-4, 0.0, 0.0));
 	float sc = length(MODEL_MATRIX[1].xyz);
+	if (show_to > 0.0) {
+		float code = floor(INSTANCE_CUSTOM.a * 64.0 + 0.5); vec2 k = vec2(mod(code, 45.0), floor(code / 45.0));
+		vec2 m = (k + 45.0 * floor((o.xz / 6.0 - k) / 45.0 + 0.5)) * 6.0; float d = distance(CAMERA_POSITION_WORLD, vec3(m.x, o.y, m.y));
+		if (d < show_from || d > show_to) sc = 0.0;
+	}
 	float yaw = atan(MODEL_MATRIX[2].x, MODEL_MATRIX[2].z);
 	float f = mod(floor((atan(v.x, v.z) - yaw) / TAU * views + 0.5), views);
 	R = vec3(v.z, 0.0, -v.x); Z = v;

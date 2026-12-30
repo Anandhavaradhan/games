@@ -1,0 +1,11 @@
+{
+	"name": "Apex Horizon 170",
+	"short_name": "Apex Horizon",
+	"start_url": "./",
+	"scope": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#07090d",
+	"theme_color": "#07090d",
+	"icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}

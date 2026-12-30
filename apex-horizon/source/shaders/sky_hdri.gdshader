@@ -15,6 +15,7 @@ uniform float haze_height = 0.25;
 uniform float stars = 0.0;
 uniform float flash = 0.0;
 uniform float dusk = 0.0; // a painted sunset: fire under the clouds, rose and gold between them
+uniform float rose = 0.0; // away from the sun the painted clouds go mauve and pink, over a peach horizon
 uniform vec3 sun_dir = vec3(0.0, 0.2, -1.0);
 uniform float deep = 0.0; // a clear day's own blue in place of the photo's paler one, clouds kept
 uniform vec3 deep_top = vec3(0.085, 0.31, 0.86);
@@ -69,6 +70,15 @@ void sky() {
 		vec3 body = mix(vec3(0.74, 0.27, 0.27), vec3(0.62, 0.26, 0.20), near);
 		vec3 g = L * mix(gap, mix(body, fire * vec3(1.0, 0.92, 0.9), clamp(k * 1.15 - 0.12, 0.0, 1.2) * lit), cloud);
 		c = mix(c, g, AT_CUBEMAP_PASS ? dusk * 0.4 : dusk);
+		if (rose > 0.0) {
+			// the photo's clouds keep their shape, but over the far side they float in the evening's own colours
+			float far = rose * dusk * (1.0 - smoothstep(0.30, 0.92, ang)) * (AT_CUBEMAP_PASS ? 0.4 : 1.0); float y = max(d.y, 0.0);
+			vec3 air = mix(vec3(1.10, 0.62, 0.52), vec3(0.60, 0.40, 0.78), smoothstep(0.0, 0.20, y)); air = mix(air, vec3(0.20, 0.28, 0.74), smoothstep(0.14, 0.55, y));
+			vec3 puff = mix(vec3(1.50, 0.70, 0.50), vec3(1.36, 0.54, 0.60), smoothstep(0.05, 0.45, y));
+			vec2 q = d.xz / (y + 0.16) * vec2(0.055, 0.085); float n = 0.0; float a = 0.5; for (int k = 0; k < 4; k++) { n += a * texture(noise_tex, q).r; q = q * 2.07 + vec2(0.31, 0.17); a *= 0.5; }
+			float puffy = clamp(smoothstep(0.40, 0.62, n) * 0.85 + smoothstep(0.2, 1.4, L0) * 0.3, 0.0, 1.0);
+			c = mix(c, mix(air * 0.85, puff * (0.75 + 0.5 * smoothstep(0.5, 0.75, n)), puffy) * exposure * 1.75, far * 0.94);
+		}
 		c += (vec3(2.6, 1.25, 0.42) * exp((ang - 1.0) * 60.0) * 0.5 + vec3(3.0, 1.7, 0.7) * exp((ang - 1.0) * 900.0) * 3.0 + vec3(1.5, 0.62, 0.2) * exp((ang - 1.0) * 6.0) * 0.32) * dusk * exposure * smoothstep(-0.03, 0.02, d.y);
 	}
 	if (deep > 0.0 && !AT_CUBEMAP_PASS) {

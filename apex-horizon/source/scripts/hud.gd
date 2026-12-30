@@ -17,7 +17,7 @@ var _map_min := Vector2.ZERO
 var _map_scale := 1.0
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT) # with the offsets: the anchors alone keep it at no size, and nothing shows
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func setup(r: Node, p: Vehicle, t: TrackData) -> void:
@@ -79,6 +79,8 @@ func _draw() -> void:
 	var W := size.x; var H := size.y
 	# ---- bottom right: speed / gear / rpm arc
 	var c := Vector2(W - 190 * s, H - 170 * s)
+	if race.touch and not race.touch.tilt: c = Vector2(W * 0.15, H * 0.80 - 235 * s) # over the steering buttons, clear of gas and brake
+	elif race.touch: c.x = 190 * s
 	var R := 120.0 * s
 	var red: float = player.spec["redline"]
 	var fr := clampf(player.rpm / red, 0.0, 1.0)
@@ -88,12 +90,12 @@ func _draw() -> void:
 	draw_arc(c, R, a0, lerpf(a0, a1, fr), 64, col, 10 * s, true)
 	draw_arc(c, R, lerpf(a0, a1, 0.9), a1, 16, Color(1, 0.2, 0.1, 0.5), 4 * s, true)
 	var spd := absf(player.speed) * (3.6 if kmh else 2.23694)
-	_text(c + Vector2(-R, 18 * s), "%d" % int(spd), 92, "display", UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER, R * 2)
+	_text(c + Vector2(-R, 18 * s), "%d" % int(spd), 80, "display", UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER, R * 2)
 	_text(c + Vector2(-R, 52 * s), "KM/H" if kmh else "MPH", 22, "bold", UI.DIM, HORIZONTAL_ALIGNMENT_CENTER, R * 2)
-	var g := "R" if player.gear < 0 else ("N" if player.gear == 0 else str(player.gear))
+	var g := "1" if race.state in ["intro", "countdown"] else "R" if player.gear < 0 else ("N" if player.gear == 0 else str(player.gear))
 	if player.electric:
-		g = "R" if player.gear < 0 else "D"
-	_text(c + Vector2(-R, -40 * s), g, 46, "display", UI.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, R * 2)
+		g = "R" if player.gear < 0 and race.state not in ["intro", "countdown"] else "D"
+	_text(c + Vector2(-R, -56 * s), g, 42, "display", UI.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, R * 2)
 	# ---- top left: position, lap, times
 	var info: Dictionary = race.hud_info()
 	var x := 48 * s; var y := 92 * s
@@ -115,15 +117,15 @@ func _draw() -> void:
 		elif k == int(info["sec"]):
 			bcol = Color(1, 1, 1, 0.45)
 		draw_rect(Rect2(bx, sy, 84 * s, 6 * s), bcol)
-		_text(Vector2(bx, sy + 8 * s), lbl, 18, "bold", UI.DIM)
+		_text(Vector2(bx, sy + 26 * s), lbl, 18, "bold", UI.DIM)
 	if _sec_life > 0.0 and _sec_k >= 0:
 		var sg := "-" if _sec_d < 0.0 else "+"
 		var txt := "S%d  %s" % [_sec_k + 1, UI.fmt_time(_sec_t)]
 		if absf(_sec_d) > 0.0005:
 			txt += "   %s%.3f" % [sg, absf(_sec_d)]
-		_text(Vector2(x, sy + 34 * s), txt, 22, "bold", Color(0.35, 0.95, 0.5) if _sec_d <= 0.0 else Color(1.0, 0.75, 0.25))
+		_text(Vector2(x, sy + 54 * s), txt, 22, "bold", Color(0.35, 0.95, 0.5) if _sec_d <= 0.0 else Color(1.0, 0.75, 0.25))
 	if info.has("gap") and info["gap"] != "":
-		_text(Vector2(x, sy + 62 * s), info["gap"], 22, "bold", UI.ACCENT)
+		_text(Vector2(x, sy + 82 * s), info["gap"], 22, "bold", UI.ACCENT)
 	# ---- top right: weather + minimap
 	_text(Vector2(W - 520 * s, 56 * s), info["weather"], 26, "bold", UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 470 * s)
 	_text(Vector2(W - 520 * s, 84 * s), "GRIP %d%%   VIS %d%%" % [int(info["grip"] * 100.0), int(info["vis"] * 100.0)], 20, "bold", UI.DIM, HORIZONTAL_ALIGNMENT_RIGHT, 470 * s)

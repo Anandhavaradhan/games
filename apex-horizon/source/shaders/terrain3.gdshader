@@ -31,6 +31,10 @@ uniform vec3 moss_col = vec3(0.06, 0.09, 0.02);
 uniform vec3 far_tint = vec3(1.0);     // plant cover seen from afar (scrub, macchia, forest)
 uniform float far_cover = 0.0;
 uniform float far_fill = 0.0;          // how closed that cover is
+uniform sampler2D aerial_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // woods and scrub from the air
+uniform sampler2D aerial_b : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // a suburb from the air
+uniform float aerial = 0.0;
+uniform float quay_tide = -3.0;         // height of the harbour water
 uniform float far_vary = 0.0;          // woods, scrub and dry clearings side by side
 uniform float ledge_snow = 0.0;        // snow lies on every ledge the relief shows
 uniform float wetness = 0.0;
@@ -148,6 +152,12 @@ void fragment() {
 		float cov = far_cover * smoothstep(70.0, 260.0, dist) * smoothstep(0.52 - 0.34 * far_fill, 0.66 - 0.34 * far_fill, dots * 0.75 + W.g * 0.22 + (m2 - 0.5) * 0.45);
 		float d3 = texture(macro, wp.xz * 0.0067 + 0.11).r * 0.62 + m2 * 0.38; float wood = smoothstep(0.42, 0.56, d3); cov *= 1.0 - far_vary * 0.75 * smoothstep(0.47, 0.36, d3 + (dots - 0.5) * 0.3);
 		float d2 = texture(macro, wp.xz * 0.031 + 0.53).r; ga = mix(ga, far_tint * (0.45 + 0.75 * dots + 0.7 * (d2 - 0.35)) * mix(vec3(1.0), mix(vec3(1.45, 1.30, 1.15), vec3(0.62, 0.74, 0.70), wood), far_vary), cov);
+		if (aerial > 0.0) { // past a few hundred metres the hills are a photograph taken from above: tree by tree, roof by roof
+			float af = smoothstep(180.0, 650.0, dist) * aerial * smoothstep(5.0, 11.0, wp.y); vec2 au = wp.xz / 235.0; vec3 p1 = mix(texture(aerial_a, au).rgb, texture(aerial_a, au.yx * 0.43 + 0.37).rgb, 0.45);
+			vec3 p2 = texture(aerial_b, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wp.xz / 215.0).rgb; float town = smoothstep(0.46, 0.60, texture(macro, wp.xz * 0.00043 + 0.31).r + 0.10 * smoothstep(190.0, 40.0, wp.y) - 0.05 + 0.12 * (m1 - 0.5));
+			vec3 wild = mix(p1, p2, town * smoothstep(300.0, 120.0, wp.y)); float mt = smoothstep(1500.0, 3400.0, dist); float w1 = texture(macro, wp.xz * 0.00023 + 0.7).r, w2 = texture(macro, wp.xz * 0.0011 + 0.2).r; float w3 = texture(macro, wp.zx * 0.0047 + 0.4).r, w4 = texture(macro, wp.xz * 0.017).r;
+			wild = mix(wild, mix(vec3(0.33, 0.31, 0.21), vec3(0.115, 0.165, 0.085), smoothstep(0.44, 0.54, w1 * 0.36 + w2 * 0.28 + w3 * 0.24 + w4 * 0.12 + 0.10 * (N.y - 0.8))) * (0.62 + 0.9 * lum(p1)) * mix(0.72, 1.28, w4), mt * (1.0 - 0.6 * town * smoothstep(200.0, 60.0, wp.y))); // mountains: woods, clearings and bare shoulders
+			ga = mix(ga, wild * 0.92, af); cov *= 1.0 - af; }
 		gn = normalize(gn + cov * vec3(dots - 0.5, 0.0, d2 - 0.5) * 1.1 + cov * far_vary * vec3(d3 - m1, 0.0, m2 - d3) * 1.2); // crowns: lit side, shaded side
 		ga *= mix(0.80, 1.18, m1) * mix(0.88, 1.12, m2);
 		if (strata > 0.0) ga *= mix(vec3(1.0), texture(strata_tex, vec2(0.5, UV.x), 3.0).rgb / 0.6, 0.55 * strata * smoothstep(0.995, 0.93, N.y)); // the beds stain the rubble below them
@@ -160,6 +170,13 @@ void fragment() {
 	vec3 n = normalize(mix(gn, rn, e));
 	float r = mix(gr, rr, e);
 	float ao = W.a;
+	if (aerial > 0.0) { // the harbour's edge: a concrete quay with joints, stains and a dark tide line
+		float q = smoothstep(0.90, 0.72, N.y) * smoothstep(3.4, 2.2, wp.y) * smoothstep(1500.0, 1100.0, length(wp.xz - vec2(550.0, 0.0)));
+		if (q > 0.01) {
+			vec2 t = normalize(vec2(N.z, -N.x) + vec2(1e-4, 0.0)); float u = dot(wp.xz, t); float jt = smoothstep(0.012, 0.004, abs(fract(u / 6.0) - 0.5) - 0.0) * 0.45; float st = texture(macro, vec2(u * 0.11, wp.y * 0.02)).r;
+			vec3 c = vec3(0.31, 0.30, 0.275) * mix(0.72, 1.12, st) * (1.0 - jt) * mix(0.9, 1.08, m2); c = mix(c, vec3(0.055, 0.065, 0.045), smoothstep(quay_tide + 0.9, quay_tide + 0.25, wp.y + (st - 0.5) * 0.5) * 0.85); c = mix(c, vec3(0.44, 0.43, 0.40), smoothstep(0.35, 0.5, wp.y));
+			alb = mix(alb, c, q); n = normalize(mix(n, N, q)); r = mix(r, 0.85, q); }
+	}
 	// ---- snow
 	float up = N.y;
 	float sn = smoothstep(0.62, 0.86, up + (m3 - 0.5) * 0.16) * snow_cover * smoothstep(0.15, 0.55, m2 * 0.5 + snow_cover * 0.7) * (1.0 - snow_land);

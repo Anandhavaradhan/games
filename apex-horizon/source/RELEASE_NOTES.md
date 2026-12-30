@@ -1,10 +1,29 @@
-# Apex Horizon 170 v1.10.0
+# Apex Horizon 170 v1.11.0
 
 A native racing game built in Godot 4.5.1 from the Apex Horizon 170 concept pack.
 
 ## Files
 - **ApexHorizon170-Windows.zip**: the Windows game. Unzip it anywhere and run `ApexHorizon170.exe`. Keep `ApexHorizon170.pck` in the same folder as the .exe.
 - **ApexHorizon170-Android.apk**: the Android game (64-bit ARM, for example a Galaxy Tab S10+).
+
+## New in 1.11.0
+- **Neo-Harbor Circuit rebuilt:** the map the game starts on is new from the ground up, on the same road.
+- **Buildings:** more than thirty new towers, flats, hotels, offices and warehouses with their own shapes, balconies, rooftops and photographed-looking fronts, on real city blocks round the whole harbour. The sun lights them, they cast shadows on each other, their glass mirrors the sky and the skyline, and offices light up floor by floor at night.
+- **Distance:** a town of 5,000 houses climbs the hills across the bay, with trees along the shore, wooded mountains behind it, and haze that takes its colour from the sky.
+- **Fans:** full grandstands on both straights and across the water, and people standing along the fences.
+- **Harbour:** yachts and motor boats with curved hulls, glass cabins, teak decks and rails, and calmer, more natural water.
+- **Behind the walls:** paved promenades, street trees, parked cars, race lorries and marquees in place of bare ground.
+- **Road and roadside:** old tyre marks into the bends, slimmer lamp and fence posts, and pressed-steel containers in the port.
+- **Sky:** a real summer sky with clouds and calmer, more natural colours in Clear Daylight, and a Golden Sunset that turns from fire at the sun to pink and violet behind you, on the water too.
+- **Race display:** speed, gear, lap, place, times, the small map and the countdown now show in a race. They were missing in every version before, because the display was made with no size. On a tablet the speed dial stands above the steering buttons, clear of the pedals.
+- **New icon:** the Valkyrie-X9 with its blue lights in front of the Azure Cliff sunset, in every shape Android cuts, for Android's one-colour themed icons, and on the Windows .exe, which had the engine's icon before.
+- **Back on the track, only when you're completely off it:** the car is put back only when the whole car is past the barrier, or has fallen off the road. On the kerbs, on the strip beside the road, against the barrier, stopped or turned round, it is left to you. On its roof it is set back on its wheels where it lies. "Back to the track" in the pause menu puts it back whenever you want.
+- **Barriers:** the car slides along them. Before, a joint in a barrier could stop it dead or throw it into the air.
+- **Tablet:** with all that added, the new city is no heavier to draw than the old one.
+- **Update:** installs straight over 1.10.1 and keeps your progress.
+
+## New in 1.10.1
+- **Android updates:** every version from this one on is signed with the same permanent key, so a new version installs over the old one and keeps your progress. Versions up to 1.10.0 had other keys: uninstall those one last time, which clears the progress kept on that device only.
 
 ## New in 1.10.0
 - **Accounts:** log in with Google, or play as a guest. The game asks once, on the first start, and opens straight into the menu from then on.

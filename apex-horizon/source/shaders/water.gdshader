@@ -9,9 +9,12 @@ uniform vec3 deep = vec3(0.008, 0.062, 0.135);
 uniform float roughness = 0.05;
 uniform float storm = 0.0;
 uniform float night = 0.0;
+uniform float rose = 0.0;    // away from the sun it mirrors a mauve evening sky
 uniform float sunset = 0.0;  // the burning sky lies on the water
 uniform vec3 sun_dir = vec3(0.0, 0.2, -1.0);
 uniform float blue = 0.0;    // a clear day: the tilted waves mirror the deep blue overhead, not the pale horizon
+uniform vec3 mir_lo = vec3(0.20, 0.46, 0.82); // the sky it mirrors: low down and overhead
+uniform vec3 mir_hi = vec3(0.06, 0.24, 0.66);
 uniform float gloss = 1.0;  // less of the bright sky by day, where the water lies towards the sun
 uniform float nrm = 0.8;    // ripple strength: a sheltered harbour is calmer than the open sea
 uniform float scale = 1.0;  // ripple size
@@ -51,14 +54,15 @@ void fragment() {
 	if (blue > 0.0) {
 		vec3 wv = normalize(CAMERA_POSITION_WORLD - wpos); vec3 wn = normalize(vec3(n.x * 0.5, 1.0, n.y * 0.5)); vec3 rd = reflect(-wv, wn);
 		float fr = 0.02 + 0.62 * pow(1.0 - clamp(dot(wv, wn), 0.0, 1.0), 3.0);
-		EMISSION = mix(vec3(0.20, 0.46, 0.82), vec3(0.06, 0.24, 0.66), smoothstep(0.02, 0.45, rd.y + 0.25 * (wind - 0.4))) * fr * blue * (1.0 - foam);
+		EMISSION = mix(mir_lo, mir_hi, smoothstep(0.02, 0.45, rd.y + 0.25 * (wind - 0.4))) * fr * blue * (1.0 - foam);
 		SPECULAR *= 1.0 - 0.8 * blue;
 	}
 	if (sunset > 0.0) {
 		vec3 wv = normalize(CAMERA_POSITION_WORLD - wpos); vec3 wn = normalize(vec3(n.x * 0.35, 1.0, n.y * 0.35)); vec3 rd = reflect(-wv, wn);
 		float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(wv, wn), 0.0, 1.0), 4.0);
 		float near = smoothstep(0.55, 1.0, dot(normalize(vec3(rd.x, 0.0, rd.z)), normalize(vec3(sun_dir.x, 0.0, sun_dir.z)) ));
-		EMISSION = mix(vec3(0.24, 0.085, 0.05), vec3(0.62, 0.23, 0.055), near) * mix(1.0, 0.72, smoothstep(0.05, 0.4, rd.y)) * fr * sunset * (1.0 - foam);
+		vec3 away = mix(vec3(0.24, 0.085, 0.05), mix(vec3(0.34, 0.19, 0.20), vec3(0.10, 0.12, 0.26), smoothstep(0.04, 0.34, rd.y + 0.35 * (wind - 0.4))), rose);
+		EMISSION = mix(away, vec3(0.62, 0.23, 0.055), near) * mix(1.0, 0.72, smoothstep(0.05, 0.4, rd.y)) * fr * sunset * (1.0 - foam);
 		SPECULAR *= 1.0 - 0.75 * sunset;
 	}
 	NORMAL_MAP = vec3(n.xy, n.z) * 0.5 + 0.5;

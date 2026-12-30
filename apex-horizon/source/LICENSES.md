@@ -2,7 +2,7 @@
 
 What was made for this game, and where everything else comes from. Nothing here needs payment.
 
-This is the source that version 1.10.0 is built from. Files of earlier versions that the game no longer uses are left out:
+This is the source of version 1.11.0 for Windows, Android and the browser. Files of earlier versions that the game no longer uses are left out:
 the first car bodies, the older trees, rocks and trackside props (`assets/scenery/`) and unused ground pictures.
 
 ## Made for this project
@@ -49,6 +49,11 @@ Created and distributed by Kenney (www.kenney.nl). Each pack's own License.txt s
 - Impact Sounds 1.0: impactMetal_heavy_000, impactMetal_heavy_001, impactMetal_medium_000, impactMetal_medium_001, impactPlate_heavy_000, impactPlate_heavy_002 (collision sounds)
 - Interface Sounds 1.0: scratch_001, scratch_002 (scrape sounds), select_001 (menu click), tick_001 (sector split chime)
 
+## Neo-Harbor Circuit, version 1.11
+- **Building fronts, roofs, spectators, palm fronds and aerial views** in `assets/city/` and the palm leaves in `assets/flora/`: pictures of invented places and people, drawn for this game by the open picture model Z-Image-Turbo (Apache License 2.0, https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) on this project's own computer, then cut out and fitted by `tools/world2/photocity.py`, `tools/world2/towers.py` and `tools/world2/plants.py`. They show no real building, brand or person.
+- **Boats, lorries, tents and parked cars**: drawn by the project's own tools (`tools/world2/boats.py`, `tools/world2/parked.py`). They carry no badges or brand names.
+- **Paving:** Poly Haven concrete_tiles_02 (CC0 1.0).
+
 ## Pixabay sounds (Pixabay Content License, https://pixabay.com/service/license-summary/)
 Free to use in games, no attribution required. They are here as part of this game: the licence doesn't allow passing them on by themselves.
 - assets/audio/rain.wav: "soft rain ambient" (pixabay.com sound 111154), 30 s looped section
@@ -59,6 +64,7 @@ Free to use in games, no attribution required. They are here as part of this gam
 ## Fonts (SIL Open Font License 1.1)
 - Rajdhani (Indian Type Foundry), `assets/fonts/Rajdhani-*.ttf`, licence text in `assets/fonts/Rajdhani-OFL.txt`.
 - Orbitron (Matt McInerney), `assets/fonts/Orbitron.ttf`, licence text in `assets/fonts/Orbitron-OFL.txt`.
+- A few arrows and dashes in the browser version: `tools/web/symbols.ttf`, taken from DejaVu Sans Bold (DejaVu fonts, free licence based on Bitstream Vera).
 
 ## Engine
 - Godot Engine 4.5.1 (MIT licence, https://godotengine.org/license).

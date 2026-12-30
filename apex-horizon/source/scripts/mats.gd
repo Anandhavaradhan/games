@@ -83,6 +83,8 @@ static func land(biome: String) -> ShaderMaterial:
 	for l: String in (["rock", "rock2", "g0", "g1", "g2"] if v3 else ["rock", "g0", "g1", "g2"]):
 		m.set_shader_parameter(l + "_a", tex("res://assets/world/%s_%s_a.jpg" % [biome, l]))
 		m.set_shader_parameter(l + "_n", tex("res://assets/world/%s_%s_n.jpg" % [biome, l]))
+	if biome == "city" and ResourceLoader.exists("res://assets/city/aerial_b.jpg"): m.set_shader_parameter("aerial_a", tex("res://assets/city/aerial_a.jpg")); m.set_shader_parameter("aerial_b", tex("res://assets/city/aerial_b.jpg")); m.set_shader_parameter("aerial", 1.0)
+	if Game.web: m.set_shader_parameter("extra", load("res://assets/web/land_%s.ctexarray" % biome)) # beds and aerial pictures in one (tools/web/textures.py)
 	if v3: m.set_shader_parameter("big", tex("res://assets/world/%s_big.png" % biome))
 	m.set_shader_parameter("strata_tex", tex("res://assets/world/strata_%s.png" % biome if v3 else "res://assets/world/strata.png"))
 	m.set_shader_parameter("macro", noise_tex())
@@ -105,7 +107,7 @@ static func road2(biome: String) -> ShaderMaterial:
 	m.set_shader_parameter("alb", tex("res://assets/world/asphalt_a.jpg")); m.set_shader_parameter("nrm", tex("res://assets/world/asphalt_n.jpg"))
 	m.set_shader_parameter("marks", tex("res://assets/world/road_marks.png")); m.set_shader_parameter("macro", noise_tex()); m.set_shader_parameter("ripple", ripple_tex())
 	# linear albedo of the dry surface: worn grey tarmac, a little brown in the desert, darker where it is new or damp
-	var c: Vector3 = {"city": Vector3(0.074, 0.072, 0.070), "canyon": Vector3(0.105, 0.095, 0.086), "alpine": Vector3(0.070, 0.069, 0.067), "forest": Vector3(0.062, 0.060, 0.056), "coast": Vector3(0.082, 0.079, 0.075)}[biome]
+	var c: Vector3 = {"city": Vector3(0.064, 0.0642, 0.0655), "canyon": Vector3(0.105, 0.095, 0.086), "alpine": Vector3(0.070, 0.069, 0.067), "forest": Vector3(0.062, 0.060, 0.056), "coast": Vector3(0.082, 0.079, 0.075)}[biome]
 	m.set_shader_parameter("tint", c); m.set_shader_parameter("dust_col", DUST[biome])
 	m.set_shader_parameter("dust", {"canyon": 0.85, "coast": 0.35, "alpine": 0.25, "forest": 0.35, "city": 0.12}[biome])
 	_mat[key] = m

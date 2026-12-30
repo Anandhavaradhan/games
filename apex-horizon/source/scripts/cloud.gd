@@ -160,6 +160,8 @@ func open_login_page() -> void:
 		open_url.call(_login_url)
 
 func _login(gen: int) -> String:
+	if Game.web:
+		return await _login_in_page(gen)
 	if not await _config():
 		return NO_NET
 	if gen != _gen:
@@ -222,6 +224,28 @@ func _login(gen: int) -> String:
 	var j: Dictionary = r["json"]
 	if r["code"] != 200 or str(j.get("refreshToken", "")) == "" or str(j.get("localId", "")) == "":
 		return "Google login didn't finish. Try again."
+	_logged_in(j)
+	return ""
+
+## In a browser the page around the game opens Google's own window (tools/web/page/page.js).
+func _login_in_page(gen: int) -> String:
+	var r: Dictionary = await WebHost.login(PROJECT)
+	if gen != _gen:
+		return "Cancelled"
+	if str(r.get("refreshToken", "")) == "" or str(r.get("localId", "")) == "":
+		var why := str(r.get("error", ""))
+		if why.contains("popup-closed") or why.contains("cancelled"):
+			return "The Google window was closed before the login finished."
+		if why.contains("popup-blocked"):
+			return "The browser kept Google's window from opening. Allow pop-ups for this page and try again."
+		if why.contains("unauthorized-domain") or why.contains("operation-not-supported"):
+			return "Google login isn't switched on for the browser version yet. You can play as a guest."
+		return NO_NET if why.contains("network") or why == "" else "Google login didn't finish. Try again."
+	_key = str(r["key"])
+	_logged_in(r)
+	return ""
+
+func _logged_in(j: Dictionary) -> void:
 	mode = GOOGLE
 	uid = str(j["localId"])
 	email = str(j.get("email", ""))
@@ -234,7 +258,6 @@ func _login(gen: int) -> String:
 	_wait = 0.0
 	_store()
 	_adopt()
-	return ""
 
 ## Runs beside the game, so the browser gets its page even while a tablet keeps the game itself paused in the background.
 func _wait_at_door(doors: Array, state: String) -> Dictionary:
@@ -544,7 +567,7 @@ func _park() -> void:
 
 # ---------------------------------------------------------------- the login kept on this device
 func _pass() -> String:
-	return ("apex horizon account v1 " + OS.get_unique_id()).sha256_text()
+	return ("apex horizon account v1 " + ("web" if Game.web else OS.get_unique_id())).sha256_text()
 
 func _store() -> void:
 	var f := FileAccess.open_encrypted_with_pass(FILE + ".tmp", FileAccess.WRITE, _pass())
@@ -620,7 +643,7 @@ func _token(gen: int) -> String:
 
 func _http(url: String, method: int, body: Variant = null, headers: Array = []) -> Dictionary:
 	var h := HTTPRequest.new()
-	h.use_threads = true
+	h.use_threads = not Game.web
 	h.timeout = 15.0
 	h.max_redirects = 2
 	add_child(h)

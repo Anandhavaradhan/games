@@ -41,7 +41,7 @@ func _pack(src: String, id: String, layer: String) -> void:
 		tris += nt
 		var im := ImporterMesh.new()
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, null, "", Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
-		im.generate_lods(60.0, 25.0, [])
+		if not e.get("nolod", false): im.generate_lods(60.0, 25.0, [])
 		var target := int(e.get("target", 0))
 		if layer == "near" and target == 0 and nt > 2500:
 			target = int(nt * 0.62) # flat ground needs few triangles; the first simplified level keeps every ledge

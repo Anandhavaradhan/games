@@ -252,6 +252,8 @@ J = {  # name: (builder, natural size w,h,d)
     'terminal': (terminal, (98, 14, 44)), 'shed': (shed, (60, 14, 28)), 'stand': (stand, (30, 14, 18)), 'pontoon': (pontoon, (60, 1, 12)), 'yacht0': (yacht, (26, 8, 6)), 'yacht1': (lambda K: yacht(K, 17.0), (17, 6, 4)), 'cruiser': (cruiser, (11, 3, 3)), 'sail0': (sailboat, (13, 18, 4)), 'crane': (sts, (80, 60, 26)), 'ship': (ship, (190, 46, 29)), 'lamp': (lamp, (3, 10, 1)), **{f'person{i}': ((lambda K, i=i: person(K, i)), (.4, 1, .5)) for i in range(3)},
     'villa0': (villa0, (15, 9, 17)), 'villa1': (villa1, (17, 12, 14)), 'villa2': (villa2, (17, 9, 14)), 'villa3': (villa3, (15, 11, 12)), 'villa4': (villa4, (12, 9, 13)), 'church': (campanile, (17, 23, 18)), 'sail1': (sailing, (13, 18, 4))}
 if __name__ == '__main__':
+    # Neo-Harbor's buildings, stand, people and lamps now come from towers.py and photocity.py
+    for q in ('glass0', 'glass1', 'glass2', 'glass3', 'condo0', 'condo1', 'condo2', 'office0', 'office1', 'office2', 'ribbon0', 'ribbon1', 'low0', 'low1', 'low2', 'stand', 'yacht1', 'lamp', 'person0', 'person1', 'person2'): J.pop(q)
     from concurrent.futures import ProcessPoolExecutor
     A = Solid(); meta = {}
     for nm, (f, dim) in J.items():

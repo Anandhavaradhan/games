@@ -134,7 +134,7 @@ static func _box(st: SurfaceTool, c: Vector3, s: Vector3) -> void:
 		for k: int in [0, 2, 1, 0, 3, 2]:
 			st.set_uv(Vector2(q[k].dot(u), q[k].dot(w))); st.add_vertex(q[k])
 
-## unseen wall that the cars hit
+## unseen wall where the barrier stands
 func hit(a: int, b: int, side: float, offset: float, h: float, surf: String) -> void:
 	var v := PackedVector3Array(); var idx := PackedInt32Array()
 	for s in range(a, b + 1):
@@ -142,7 +142,7 @@ func hit(a: int, b: int, side: float, offset: float, h: float, surf: String) -> 
 		v.append(p + Vector3.DOWN * 0.6); v.append(p + Vector3.UP * h)
 	for s in b - a:
 		var q := s * 2; idx.append_array([q, q + 2, q + 1, q + 1, q + 2, q + 3])
-	t._static_body(Track._faces_from(v, idx), surf)
+	t._static_body(Track._faces_from(v, idx), surf, Track.L_BARRIER)
 
 func build() -> void:
 	var runs := t._runs(func(i: int) -> bool: return td.covered[i] == 0)
@@ -207,7 +207,7 @@ func fence(a: int, b: int, side: float, offset: float, y0: float) -> void:
 	sweep(a, b, side, offset, PackedVector2Array([Vector2(0.05, y0), Vector2(0.05, 1.9), Vector2(0.05, top), Vector2(-0.12, top + 0.22), Vector2(-0.62, top + 0.62)]), PackedFloat32Array([1, 1, 1, 1, 1]), _wire)
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pts := [Vector3(0, -0.2, 0.1), Vector3(0, top - 0.05, 0.1), Vector3(0, top + 0.12, 0.05), Vector3(0, top + 0.27, -0.08), Vector3(0, top + 0.69, -0.62)]
-	var R := 0.044; var n := 8
+	var R := 0.044 if t.biome != "city" else 0.036; var n := 8
 	for k in pts.size():
 		var d: Vector3 = (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized(); var u := Vector3.RIGHT; var w := d.cross(u)
 		for j in n:
@@ -221,7 +221,7 @@ func fence(a: int, b: int, side: float, offset: float, y0: float) -> void:
 		var i := t._wrap(s); var r := td.right[i] * side
 		items.append([Transform3D(Basis(r.cross(Vector3.UP).normalized() * -1.0, Vector3.UP, r).orthonormalized(), td.pts[i] + r * offset), Color(0.5, 0, 0, 0)])
 		if items.size() == 24 or s >= b - 2:
-			multi(pm, items, Mats.flat(Color(0.33, 0.34, 0.35), 0.5, 0.6)); items = []
+			multi(pm, items, Mats.flat(Color(0.33, 0.34, 0.35), 0.5, 0.6) if t.biome != "city" else Mats.flat(Color(0.40, 0.41, 0.42), 0.55, 0.3)); items = []
 
 ## Snow poles: orange with a black band, so the plough finds the road.
 func _poles(a: int, b: int, side: float, offset: float) -> void:

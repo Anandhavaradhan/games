@@ -7,7 +7,8 @@ config/name="Apex Horizon 170"
 config/description="APEX HORIZON 170: Zero Limit - multi-class, all-weather racing."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.5", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="res://assets/icon/icon.png"
+config/windows_native_icon="res://assets/icon/windows.ico"
 boot_splash/bg_color=Color(0.02, 0.025, 0.035, 1)
 boot_splash/show_image=false
 

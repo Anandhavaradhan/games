@@ -17,6 +17,7 @@ var snow_mats: Array = []    # materials with snow parameters
 var night_lights: Array = [] # lights switched on at night / in tunnels
 var night_nodes: Array = [] # glare shown only while the lamps are lit
 var lamp_mats: Array = []
+var front_mats: Array = []  # building fronts: they mirror the evening sky
 var water_mats: Array = []
 var tunnel_ranges: Array = []
 var bridge_ranges: Array = []
@@ -50,6 +51,7 @@ func build(t: TrackData, q: int) -> void:
 			_build_tunnel(int(r[0]), int(r[1]))
 		for r in bridge_ranges:
 			_build_bridge(int(r[0]), int(r[1]))
+	if biome == "city": _old_skids()
 	_build_water()
 	_build_props()
 	if land2:
@@ -94,9 +96,13 @@ func _mesh_instance(arrays: Array, mat: Material, shadows := true, nm := "") -> 
 	add_child(mi)
 	return mi
 
-func _static_body(faces: PackedVector3Array, surface: String) -> StaticBody3D:
+const L_GROUND := 1   # what a car's body rests on
+const L_BARRIER := 4  # barriers: a car meets them as one smooth line (Vehicle._barrier), not as a mesh whose joints can catch it
+const L_KERB := 8     # kerbs carry the wheels only
+
+func _static_body(faces: PackedVector3Array, surface: String, layer := L_GROUND) -> StaticBody3D:
 	var b := StaticBody3D.new()
-	b.collision_layer = 1
+	b.collision_layer = layer
 	b.collision_mask = 0
 	b.set_meta("surface", surface)
 	var cs := CollisionShape3D.new()
@@ -472,7 +478,7 @@ func _build_road() -> void:
 			_static_body(_faces_from(sv, si), "kerb" if biome == "city" else ("snow" if biome == "alpine" else "gravel"))
 			if ki.size() > 0:
 				_mesh_instance(_tangents_for(_arrays(kv, kn, ku, ki)), kmat, false, "Kerb")
-				_static_body(_faces_from(kv, ki), "kerb")
+				_static_body(_faces_from(kv, ki), "kerb", L_KERB)
 		c0 = c1
 
 ## how much sky light reaches sample i: 1 outside, falling away inside a tunnel
@@ -558,7 +564,7 @@ func _extrude(a: int, b: int, side: float, base: float, prof: PackedVector2Array
 				idx.append_array([q, q2, q + 1, q + 1, q2, q2 + 1])
 	var mi := _mesh_instance(_tangents_for(_arrays(v, nr, uv, idx)), mat, shadows, "Extrude")
 	if collide != "":
-		_static_body(_faces_from(v, idx), collide)
+		_static_body(_faces_from(v, idx), collide, L_BARRIER)
 	return mi
 
 ## Splits [0, n) into runs where pred(i) is true. Returns [[a, b], ...] (b inclusive, may run past n for wrap).
@@ -1507,7 +1513,8 @@ func _build_water() -> void:
 		m.set_shader_parameter("nrm", 0.28)
 		m.set_shader_parameter("scale", 0.45)
 		m.set_shader_parameter("roughness", 0.07); m.set_shader_parameter("gloss", 0.5)
-		m.set_shader_parameter("deep", Vector3(0.02, 0.07, 0.11))
+		m.set_shader_parameter("deep", Vector3(0.018, 0.058, 0.082)); m.set_shader_parameter("shallow", Vector3(0.03, 0.12, 0.13))
+		m.set_shader_parameter("mir_lo", Vector3(0.24, 0.38, 0.50)); m.set_shader_parameter("mir_hi", Vector3(0.06, 0.17, 0.32))
 	elif biome == "forest": # a mountain river: brown-green pools between white water
 		m.set_shader_parameter("shallow", Vector3(0.075, 0.095, 0.055)); m.set_shader_parameter("deep", Vector3(0.012, 0.024, 0.018)); m.set_shader_parameter("rapids", 0.85); m.set_shader_parameter("clear", 0.55); m.set_shader_parameter("scale", 2.2)
 	m.set_shader_parameter("noise", Mats.noise_tex())
@@ -1612,19 +1619,68 @@ func _board_tex(num: int) -> Texture2D:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
+## what earlier races left on the tarmac: pairs of black tyre marks into and through the bends, wheelspin off the grid
+func _old_skids() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 4021; var V := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray(); var I := PackedInt32Array(); var lim := hw - 0.9
+	var strip := func(i0: int, length: float, o0: float, drift: float, k: float, w: float) -> void:
+		var m := maxi(3, int(length / 1.5)); var base := V.size()
+		for j in m + 1:
+			var t := float(j) / m; var f: float = i0 + t * length / 2.0; var i: int = _wrap(int(floorf(f))); var g: float = f - floorf(f); var i2: int = _wrap(i + 1)
+			var o := clampf(o0 + drift * t * t, -lim, lim); var a := td.pts[i] + td.right[i] * o; var b := td.pts[i2] + td.right[i2] * o; var p := a.lerp(b, g); var r := td.right[i].lerp(td.right[i2], g).normalized(); var up := td.up[i]
+			for e: float in [-0.5, 0.5]: V.append(p + r * e * w + up * 0.03); U.append(Vector2(e + 0.5, t * length)); C.append(Color(k * smoothstep(0.0, 0.4, t) * smoothstep(1.0, 0.5, t), 0, 0))
+			if j > 0: var q := base + j * 2; I.append_array(PackedInt32Array([q - 2, q, q - 1, q - 1, q, q + 1]))
+	var pair := func(i0: int, length: float, o: float, drift: float, k: float) -> void:
+		strip.call(i0, length, o - 0.82, drift, k, rng.randf_range(0.2, 0.29)); strip.call(i0, length * rng.randf_range(0.8, 1.0), o + 0.82, drift, k * rng.randf_range(0.5, 1.0), rng.randf_range(0.2, 0.29))
+	for i in range(0, td.n, 3):
+		if td.tag[i] == "tunnel" and rng.randf() < 0.6: continue
+		var c := 0.0; var c2 := 0.0
+		for q in 8: c = maxf(c, absf(td.curv[_wrap(i + q * 3)])); c2 += td.curv[_wrap(i + q * 3)]
+		if rng.randf() > smoothstep(0.003, 0.018, c) * 0.62 + 0.035: continue
+		var out := signf(c2) * rng.randf_range(-0.4, 1.0) # wide of the bend, most of the time
+		pair.call(i, rng.randf_range(12.0, 46.0), td.line_off[i] + rng.randfn(0.0, 1.1), out * rng.randf_range(0.6, 3.4), rng.randf_range(0.35, 0.95))
+	for k in 8: pair.call(td.start - 4 - k * 4, rng.randf_range(9.0, 17.0), (-1.0 if k % 2 == 0 else 1.0) * hw * 0.42, rng.randf_range(-0.3, 0.3), rng.randf_range(0.5, 0.95))
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_INDEX] = I
+	var me := ArrayMesh.new(); me.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var sh := Shader.new(); sh.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled, fog_disabled; // black laid over the road: true multiplying halves the picture in the tablet renderer
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float wetness = 0.0;
+void vertex() { vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0); POSITION = PROJECTION_MATRIX * vec4(p.xyz * 0.9962, 1.0); }
+void fragment() { float e = smoothstep(0.0, 0.3, UV.x) * smoothstep(1.0, 0.7, UV.x) * (0.72 + 0.28 * smoothstep(0.2, 0.7, abs(fract(UV.x * 3.0) - 0.5) * 2.0)); float n = texture(noise, vec2(UV.x * 0.9, UV.y * 0.045)).r; float n2 = texture(noise, UV * vec2(3.1, 0.9)).r;
+	float a = COLOR.r * e * smoothstep(0.26, 0.66, n * 0.6 + n2 * 0.4 + 0.06) * (1.0 - 0.7 * wetness) * (1.0 - smoothstep(140.0, 420.0, length(VERTEX))); ALBEDO = vec3(0.0); ALPHA = a * 0.7; }"""
+	var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("noise", Mats.noise_tex()); m.render_priority = 103; wet_mats.append(m)
+	var mi := MeshInstance3D.new(); mi.mesh = me; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.name = "old_skids"; add_child(mi)
+
+## a tapered steel mast that bends over into its own arm; local -z points away from the road
+func _lamp_mast(H: float, A: float) -> Mesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var P := []; var n := 10
+	P.append([Vector3(0, -0.3, 0), 0.17]); P.append([Vector3(0, 0.42, 0), 0.17]); P.append([Vector3(0, 0.46, 0), 0.105])
+	for k in 5: P.append([Vector3(0, lerpf(0.5, H - 1.5, k / 4.0), 0), lerpf(0.10, 0.062, k / 4.0)])
+	for k in range(1, 7): var a := k / 6.0 * PI * 0.47; P.append([Vector3(0, H - 1.5 + sin(a) * 1.32, (1.0 - cos(a)) * 1.32), lerpf(0.062, 0.045, k / 6.0)])
+	P.append([Vector3(0, H - 0.17, A - 0.3), 0.04])
+	for k in P.size():
+		var d: Vector3 = ((P[mini(k + 1, P.size() - 1)][0] as Vector3) - (P[maxi(k - 1, 0)][0] as Vector3)).normalized(); var u := Vector3.RIGHT; var w := d.cross(u)
+		for j in n:
+			var q := TAU * j / n; var nn := u * cos(q) + w * sin(q); st.set_normal(nn); st.add_vertex((P[k][0] as Vector3) + nn * float(P[k][1]))
+	for k in P.size() - 1:
+		for j in n:
+			var q := k * n + j; var q2 := k * n + (j + 1) % n
+			for v: int in [q, q + n, q2, q2, q + n, q2 + n]: st.add_index(v)
+	return st.commit()
+
 func _street_lamps() -> void:
-	var pole_m := Mats.flat(Color(0.35, 0.36, 0.38), 0.35, 0.8)
+	var pole_m := Mats.flat(Color(0.35, 0.36, 0.38), 0.35, 0.8) if biome == "coast" else Mats.flat(Color(0.47, 0.485, 0.50), 0.5, 0.35)
 	var head_m := Mats.flat(Color(0.95, 0.95, 0.9), 0.3, 0.0, Color(1.0, 0.85, 0.6), 0.0)
 	lamp_mats.append(head_m)
 	# the corniche has lower posts, under the cliff only, so the sea side stays open
 	var sea := biome == "coast"; var H := 7.6 if sea else 10.0; var A := 1.7 if sea else 2.4
 	var pole := CylinderMesh.new(); pole.top_radius = 0.09 if not sea else 0.055; pole.bottom_radius = 0.14 if not sea else 0.09; pole.height = H; pole.radial_segments = 8
 	var arm := BoxMesh.new(); arm.size = Vector3(0.12, 0.12, A + 0.2) if not sea else Vector3(0.07, 0.07, A + 0.2)
-	var head := BoxMesh.new(); head.size = Vector3(0.45, 0.14, 0.9)
+	var head := BoxMesh.new(); head.size = Vector3(0.45, 0.14, 0.9) if sea else Vector3(0.30, 0.07, 0.72)
 	var off := hw + SHOULDER_W + (1.6 if not sea else 1.3)
 	var glow := QuadMesh.new(); glow.size = Vector2(4.6, 4.6)
 	var mms := [MultiMesh.new(), MultiMesh.new(), MultiMesh.new(), MultiMesh.new()]
 	var meshes := [pole, arm, head, glow]
+	if not sea: meshes[0] = _lamp_mast(H, A); meshes[1] = null
 	var xfs := [[], [], [], []]
 	var k := 0
 	for s in range(0, td.n, 17):
@@ -1637,7 +1693,7 @@ func _street_lamps() -> void:
 		k += 1
 		var p := td.pts[s]; var r := td.right[s] * side
 		var basis := Basis.looking_at(r, Vector3.UP)
-		xfs[0].append(Transform3D(Basis(), p + r * off + Vector3.UP * H * 0.5))
+		xfs[0].append(Transform3D(Basis() if sea else basis, p + r * off + Vector3.UP * (H * 0.5 if sea else 0.0)))
 		xfs[1].append(Transform3D(basis, p + r * (off - A * 0.5) + Vector3.UP * (H - 0.1)))
 		xfs[2].append(Transform3D(basis, p + r * (off - A) + Vector3.UP * (H - 0.2)))
 		xfs[3].append(Transform3D(Basis(), p + r * (off - A) + Vector3.UP * (H - 0.35)))
@@ -1652,6 +1708,7 @@ func _street_lamps() -> void:
 			add_child(ol)
 			night_lights.append(ol)
 	for j in 4:
+		if meshes[j] == null: continue
 		var mm: MultiMesh = mms[j]
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = meshes[j]

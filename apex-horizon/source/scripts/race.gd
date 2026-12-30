@@ -32,6 +32,7 @@ var _frames := 0
 var sched: Array = []        # weather index per lap
 var w_now := 0.0             # continuous weather value (0..3)
 var w_target := 0.0
+var _w_done := -1.0
 var base_grip := 1.0
 var puddles: Array = []      # [index_from, index_to, lateral_center, half_width]
 var rec: Dictionary = {}     # Vehicle -> PackedFloat32Array, 10 floats per frame
@@ -61,7 +62,7 @@ func _ready() -> void:
 	shot = str(ev.get("mode", "")) == "shot"
 	autopilot = Game.shot_args.has("live")
 	if autopilot and Game.shot_args.has("thumb"):
-		_thumb = load("res://tools/handling/thumb.gd").new() # a test driver with on/off buttons; not in the packages
+		_thumb = load("res://tools/handling/%s.gd" % ("edge" if str(Game.shot_args["thumb"]) == "edge" else "thumb")).new() # a test driver with on/off buttons; not in the packages
 	net_mode = ev.has("net")
 	laps = int(ev.get("laps", 3))
 	_rng.seed = int(ev.get("seed", Time.get_ticks_usec()))
@@ -79,7 +80,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	# camera motion blur on desktop at High and above (the Mobile renderer skips it)
-	cam.enable_blur(q >= 2 and OS.get_name() != "Android" and not Game.shot_args.has("noblur"))
+	cam.enable_blur(q >= 2 and not Game.is_mobile and not Game.shot_args.has("noblur"))
 	weather = Weather.new()
 	weather.name = "Weather"
 	add_child(weather)
@@ -106,7 +107,7 @@ func _ready() -> void:
 	cl.add_child(hud)
 	hud.theme = UI.theme()
 	hud.setup(self, player, td)
-	if Game.is_mobile or bool(Game.settings.get("touch_force", false)):
+	if Game.touch or bool(Game.settings.get("touch_force", false)):
 		touch = load("res://scripts/touch.gd").new()
 		cl.add_child(touch)
 	cam.target = player
@@ -116,6 +117,8 @@ func _ready() -> void:
 	hud.flash(str(DB.track(td.id)["name"]).to_upper(), 3.0, DB.weather_name(int(sched[0]), td.id))
 	if net_mode:
 		Net.race_ready(self)
+	if Game.web:
+		add_child(load("res://scripts/web_pace.gd").new())
 
 # ------------------------------------------------------------------ setup
 func _spawn_cars() -> void:
@@ -161,7 +164,7 @@ func _spawn_cars() -> void:
 		if q >= 1:
 			var fx := CarFx.new(); add_child(fx); v.is_player = is_me; fx.setup(v, track.biome, q); fxs[v] = fx; fx.set_ground(float(weather.cur.get("wet", 0.0)), float(weather.cur.get("road_snow", weather.cur.get("snow_cover", 0.0))))
 		info[v] = {"lap": 0, "idx": td.start, "half": false, "lap_start": 0.0, "best": 0.0, "last": 0.0,
-			"finished": false, "finish": 0.0, "progress": 0.0, "slot": slot, "name": str(g["name"]),
+			"finished": false, "finish": 0.0, "progress": -0.01 * slot, "slot": slot, "name": str(g["name"]),
 			"sec": 0, "sec_start": 0.0, "splits": [0.0, 0.0, 0.0], "sec_best": [0.0, 0.0, 0.0], "sec_delta": [0.0, 0.0, 0.0], "sec_flash": -1}
 		rec[v] = PackedFloat32Array()
 		if is_me:
@@ -262,7 +265,11 @@ func vis() -> float:
 	return lerpf(a, b, fr)
 
 # ------------------------------------------------------------------ main loop
+var _drawn := 0
 func _process(dt: float) -> void:
+	if Game.web and _drawn < 4: # the first pictures take long: the page keeps its loading screen up until they are through
+		_drawn += 1
+		if _drawn == 4: WebHost.shown()
 	if shot:
 		_shot_tick()
 		return
@@ -305,14 +312,14 @@ func _physics_process(dt: float) -> void:
 		Net.send_state(player)
 
 # ------------------------------------------------------------------ back on the track
-var _road_i := -1            # the last place where your car was on the road
+var _road_i := -1            # the last place where your car was on the track
 var _off_t := 0.0
-var _far_t := 0.0
+var _lost_t := 0.0
 var _ghost_t := 0.0
 var returns := 0
 
-## Whenever your car leaves the track it is put back where it left, pointing the right way and already rolling.
-## Running wide for a moment is fine; over the barrier, down the hillside or on its roof it comes back at once.
+## Your car is put back only when it is completely off the track: the whole car past the barrier, or over the edge and
+## well below the road. On the kerbs, on the strip beside the road or against the barrier it is left alone.
 func _watch_track(dt: float) -> void:
 	if _ghost_t > 0.0:
 		_ghost_t -= dt
@@ -326,35 +333,28 @@ func _watch_track(dt: float) -> void:
 	if state != "racing" or info[player]["finished"] or player.freeze or not bool(Game.settings.get("track_return", true)):
 		return
 	var i := player.track_index
-	var hw := td.width * 0.5
-	var lat := td.lateral(player.global_position, i)
+	var b := player.global_transform.basis
 	var h := player.global_position.y - td.pts[i].y
-	var up := player.global_transform.basis.y.y
 	if _road_i < 0:
 		_road_i = i
-	var wide := absf(lat) - hw
-	if wide < 0.3 and absf(h) < 2.5 and player.on_ground and up > 0.7:
+	var past := absf(td.lateral(player.global_position, i)) - (td.width * 0.5 + track.SHOULDER_W + 0.25) # middle of the car past the barrier line
+	if past < 0.0 and absf(h) < 2.5 and player.on_ground and b.y.y > 0.7:
 		# only count forward progress along the road, so a jump to a stretch far below or above is not taken for it
 		var step := (i - _road_i + td.n) % td.n
-		if step < 60 or step > td.n - 60 or _road_i == i:
+		_lost_t = 0.0 if step < 60 or step > td.n - 60 else _lost_t + dt
+		if _lost_t <= 0.0 or _lost_t > 2.0:
 			_road_i = i
-			_off_t = 0.0
-			_far_t = 0.0
-			return
-	var away := signf(lat) * player.linear_velocity.dot(td.right[i])
-	if wide > 1.1: # the whole car is off the road
-		_off_t += dt * (0.45 if away < -1.5 else 1.0) # give it a little longer while it steers back by itself
-	elif up < 0.35 or (absf(player.speed) < 1.0 and (player.throttle > 0.5 or player.brake_in > 0.5) and wide > -1.5):
-		_off_t += dt * 0.7
+		_off_t = 0.0
+		return
+	var r := td.right[i]
+	var half := absf(b.x.dot(r)) * float(player.car["wid"]) * 0.5 + absf(b.z.dot(r)) * float(player.car["len"]) * 0.5
+	if past > half or h < -3.0:
+		_off_t += dt
+	elif past > 0.0 and player.linear_velocity.length() < 1.0: # hung up on the barrier, more than half over it
+		_off_t += dt * 0.2
 	else:
-		_off_t = maxf(0.0, _off_t - dt * 2.0)
-	var span := (i - _road_i + td.n) % td.n
-	var lost := span >= 60 and span <= td.n - 60
-	if wide > track.SHOULDER_W + 1.2 or h < -3.0 or (lost and wide > 1.1):
-		_far_t += dt
-	else:
-		_far_t = maxf(0.0, _far_t - dt)
-	if _off_t > 1.2 or _far_t > 0.3:
+		_off_t = maxf(0.0, _off_t - dt)
+	if _off_t > 0.5:
 		_return_to_track()
 
 func _return_to_track() -> void:
@@ -362,7 +362,7 @@ func _return_to_track() -> void:
 	var spd := clampf(player.linear_velocity.length() * 0.6, 9.0, 22.0)
 	returns += 1
 	_off_t = 0.0
-	_far_t = 0.0
+	_lost_t = 0.0
 	player.respawn((i + 6) % td.n)
 	player.linear_velocity = td.fwd[i] * spd
 	for w in player.wheels:
@@ -501,7 +501,9 @@ func _race_tick(dt: float) -> void:
 	w_target = want
 	if absf(w_now - w_target) > 0.001:
 		w_now = move_toward(w_now, w_target, dt / 25.0)
-		_apply_weather()
+		if not Game.web or absf(w_now - _w_done) > 0.008 or w_now == w_target: # in small steps in a browser: each one lights the whole sky anew
+			_w_done = w_now
+			_apply_weather()
 		for v in cars:
 			v.set_lights(w_now >= 1.6, 1.0 + 1.6 * float(weather.cur.get("rain", 0.0)), weather.night)
 	var tg := td.tag[player.track_index]
@@ -729,6 +731,7 @@ func toggle_pause() -> void:
 	get_tree().paused = true
 	pause_menu = _panel("PAUSED", [
 		["Resume", toggle_pause],
+		["Back to the track", func(): toggle_pause(); if state == "racing" and not info[player]["finished"]: _return_to_track()],
 		["Restart", func(): get_tree().paused = false; Game.start_race(ev)],
 		["Next camera", func(): cam.set_mode((cam.mode + 1) % 5)],
 		["Photo mode", func(): toggle_pause(); open_photo_mode()],
@@ -996,11 +999,13 @@ func _shot_tick() -> void:
 		weather.force_flash(0.8)
 	if _frames == wait + 2:
 		await RenderingServer.frame_post_draw
-		var img := get_viewport().get_texture().get_image()
-		img.save_png(str(Game.shot_args["shot"]))
+		var pic := get_viewport().get_texture().get_image()
+		if Game.web: WebHost.picture("%s%d" % [Game.shot_args["shot"], _batch_i], pic)
+		else: pic.save_png(str(Game.shot_args["shot"]))
 		print("SHOT saved ", Game.shot_args["shot"])
 		if Game.shot_args.has("times"):
 			print("LOAD prims %.2fM draws %d objects %d vram %d MB tex %d MB" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576])
+			print("LOAD shadow draws %d, prims %.2fM" % [get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME) / 1e6])
 		_batch_i += 1
 		if _batch_i < _batch.size():
 			# next framed view on the same loaded circuit
@@ -1017,7 +1022,9 @@ func _shot_tick() -> void:
 			_apply_weather(true)
 			_frame_shot()
 		else:
-			get_tree().quit()
+			print("SHOTS done")
+			if Game.web: RenderingServer.render_loop_enabled = false
+			else: get_tree().quit()
 
 var _batch: Array = []
 var _batch_base: Dictionary = {}
@@ -1026,7 +1033,8 @@ var _batch_i := 0
 func _load_batch() -> void:
 	if not Game.shot_args.has("batch"):
 		return
-	_batch = JSON.parse_string(FileAccess.get_file_as_string(str(Game.shot_args["batch"])))
+	var list := str(Game.shot_args["batch"])
+	_batch = JSON.parse_string(list if list.begins_with("[") else FileAccess.get_file_as_string(list))
 	_batch_base = Game.shot_args.duplicate()
 	var a: Dictionary = _batch_base.duplicate()
 	a.merge(_batch[0], true)
@@ -1040,8 +1048,11 @@ func _load_batch() -> void:
 func _live_tick(dt: float) -> void:
 	_live_t += dt
 	_live_log += dt
+	if Game.shot_args.has("blind"): RenderingServer.render_loop_enabled = false # to time the driving alone
 	if _live_log >= 5.0:
 		_live_log = 0.0
+		if Game.shot_args.has("times"):
+			print("PACE fps=%.1f process=%.2fms tick=%.2fms draws=%d" % [Performance.get_monitor(Performance.TIME_FPS), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 		var line := "LIVE t=%.1f state=%s race=%.1f |" % [_live_t, state, t_race]
 		for v: Vehicle in cars:
 			var st: Dictionary = info[v]
@@ -1062,7 +1073,9 @@ func _live_tick(dt: float) -> void:
 			print("RESULT %s lap=%d best=%.2f last=%.2f finished=%s" % [v.car["id"], int(st["lap"]), float(st["best"]), float(st["last"]), str(st["finished"])])
 		if a.has("shot") and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(str(a["shot"]))
+			var pic := get_viewport().get_texture().get_image()
+			if Game.web: WebHost.picture(str(a["shot"]), pic)
+			else: pic.save_png(str(a["shot"]))
 			print("SHOT saved ", a["shot"])
 		get_tree().quit()
 		set_process(false)

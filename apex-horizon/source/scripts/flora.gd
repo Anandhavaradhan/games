@@ -36,13 +36,14 @@ var t: Track
 func leaf_mat(a: String, tint: Color) -> ShaderMaterial:
 	var key := "leaf_%s_%s" % [t.biome, a]
 	if a.begins_with("tuft_dry"): tint = Color(0.74, 0.68, 0.56)
-	if a.begins_with("palm"): tint = Color(0.95, 1.0, 0.8)
+	if a.begins_with("palm"): tint = Color(0.74, 0.79, 0.66)
 	if t.biome == "forest": tint = _forest_tint(a)
 	if t.biome == "canyon": tint = _desert_tint(a)
 	if t.biome != "forest" and a.begins_with("tuft_green"): tint = tint * 0.69 # the grass pictures hold no baked shade
 	if not _mat.has(key):
 		var m := Mats.shader("res://shaders/leaf2.gdshader")
 		if _needles(a): m.set_shader_parameter("translucent", 0.13); m.set_shader_parameter("warm", 0.2); m.set_shader_parameter("crisp", 1.0)
+		if a.begins_with("palm"): m.set_shader_parameter("translucent", 0.2); m.set_shader_parameter("warm", 0.35)
 		m.set_shader_parameter("alb", Mats.tex("res://assets/flora/%s_a.webp" % a)); m.set_shader_parameter("nrm", Mats.tex("res://assets/flora/%s_n.webp" % a))
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("sway", 0.05 if a.begins_with("tuft") else (0.16 if kind(a) == "tree" else 0.06))
@@ -65,11 +66,11 @@ static func _forest_tint(a: String) -> Color:
 	if a.begins_with("tuft"): return Color(0.5, 0.52, 0.4)
 	return Color(0.52, 0.62, 0.45)
 
-func far_mat(a: String, tint: Color) -> ShaderMaterial:
-	var key := "far_%s_%s" % [t.biome, a]
+func far_mat(a: String, tint: Color, joined := false) -> ShaderMaterial:
+	var key := "far_%s_%s%s" % [t.biome, a, "_j" if joined else ""]
 	if t.biome == "forest": tint = _forest_tint(a)
 	if t.biome == "canyon": tint = _desert_tint(a)
-	if a.begins_with("palm"): tint = tint * 0.69
+	if a.begins_with("palm"): tint = Color(0.60, 0.63, 0.55)
 	if not _mat.has(key):
 		var m := Mats.shader("res://shaders/imp2.gdshader"); var e: Dictionary = index()[a]
 		m.set_shader_parameter("alb", Mats.tex("res://assets/flora/%s_imp_a.webp" % a)); m.set_shader_parameter("nrm", Mats.tex("res://assets/flora/%s_imp_n.webp" % a))
@@ -103,9 +104,11 @@ func build(track: Track) -> void:
 		var a := str(e[1]); var k := kind(a); var n := int(e[2])
 		var v: Array = VIEW[k]
 		f.seek(int(e[3]))
-		var buf := f.get_buffer(int(e[4])).decompress(n * 64, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
+		var raw := f.get_buffer(int(e[4]))
+		var buf := (raw if raw.size() == n * 64 else raw.decompress(n * 64, FileAccess.COMPRESSION_DEFLATE)).to_float32_array()
 		var c := Vector3(e[5], e[6], e[7])
-		var far_only := c.distance_to(t.td.pts[_near(c)]) > 420.0
+		var mark := int(e[8]) if e.size() > 8 else -1 # the browser's list has pictures and shapes in rows of their own (tools/web/squeeze.py)
+		var far_only := mark == 1 if mark >= 0 else c.distance_to(t.td.pts[_near(c)]) > 420.0
 		if k == "rock" and n > 0:
 			var big := absf(buf[15]) # scale of the first block: pebbles share one chunk size
 			if big < 0.3: k = "pebble"; v = VIEW[k]
@@ -113,7 +116,7 @@ func build(track: Track) -> void:
 			continue
 		var far_view: float = v[1] if k == "tree" else v[1] * vs # trees never vanish, they only turn into pictures sooner
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
-		if not far_only or k == "rock":
+		if mark < 2 and (not far_only or k == "rock"):
 			mm.mesh = mesh(a); mm.instance_count = n; mm.buffer = buf
 			var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.position = c
 			if k in ["rock", "pebble"]:
@@ -126,24 +129,26 @@ func build(track: Track) -> void:
 					mm.mesh.surface_set_material(s, m)
 					if m is ShaderMaterial:
 						t.wet_mats.append(m); t.snow_mats.append(m)
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if v[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if v[2] and not (Game.web and a.begins_with("sticks")) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var e0: float = v[0] if v[0] > 0.0 else v[1]
 			mi.visibility_range_end = e0 * vs; mi.visibility_range_end_margin = e0 * 0.12
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF if k != "rock" else GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(mi)
-		if v[0] > 0.0:
+		if v[0] > 0.0 and mark != 0:
 			var m2 := MultiMesh.new(); m2.transform_format = MultiMesh.TRANSFORM_3D; m2.use_custom_data = true; m2.mesh = _quad; m2.instance_count = n; m2.buffer = buf
 			var fi := MultiMeshInstance3D.new(); fi.multimesh = m2; fi.position = c
-			var fm := far_mat(a, tint)
-			if not mats_done.has(a + "_f"):
-				mats_done[a + "_f"] = true; t.wet_mats.append(fm); t.snow_mats.append(fm)
+			var fm := far_mat(a, tint, mark == 2)
+			if not mats_done.has(fm):
+				mats_done[fm] = true; t.wet_mats.append(fm); t.snow_mats.append(fm)
 			fi.material_override = fm
 			fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var h := float(index()[a]["hgt"]) * 1.6
 			fi.extra_cull_margin = h
-			if not far_only:
+			if mark == 2:
+				fm.set_shader_parameter("show_from", v[0] * vs * 0.9 - 3.0); fm.set_shader_parameter("show_to", far_view)
+			elif not far_only:
 				fi.visibility_range_begin = v[0] * vs; fi.visibility_range_begin_margin = v[0] * 0.12
-			fi.visibility_range_end = far_view
+			fi.visibility_range_end = far_view + (190.0 if mark == 2 else 0.0)
 			fi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(fi)
 

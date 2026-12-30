@@ -51,6 +51,9 @@ var throttle_cut := 1.0      # stability control eases the engine while the tail
 var loose := false           # the Drift / Loose setup
 var _dir := Vector3.ZERO     # which way the car travelled a tick ago
 var stuck_t := 0.0
+var rail_hit := false        # touched the barrier this step, where and which way it pushes back: for dents and sounds
+var rail_p := Vector3.ZERO
+var rail_n := Vector3.ZERO
 var crawl_t := 0.0
 var lights_on := false
 var head_lights: Array = []
@@ -127,7 +130,7 @@ func setup(car_def: Dictionary, trk: TrackData, tuning: String = "Balanced") -> 
 		elif not front:
 			wd["drive"] = 1.0
 		wheels.append(wd)
-	_ray.collision_mask = 1
+	_ray.collision_mask = Track.L_GROUND | Track.L_KERB
 	_ray.exclude = [get_rid()]
 
 var model_y := 0.0
@@ -469,10 +472,20 @@ func _physics_process(dt: float) -> void:
 	# progress / recovery
 	if track:
 		track_index = track.nearest(global_position, track_index, 30)
+		_barrier(dt)
 	if not on_ground:
 		airborne_t += dt
 	else:
 		airborne_t = 0.0
+	if is_player and not ai_driven:
+		# your own car is not taken away from where it is: on its side or roof, or hung up with the wheels in the air, it is
+		# set back on its wheels on the spot. race.gd puts it back on the road once it is completely off the track.
+		stuck_t = stuck_t + dt if (up.y < 0.5 or contacts < 2) and v.length() < 2.0 else 0.0
+		if stuck_t > 1.5:
+			set_upright()
+		if global_position.y < -200.0:
+			respawn()
+		return
 	if up.y < 0.3 or (aspeed < 1.0 and throttle > 0.5) or airborne_t > 4.0:
 		stuck_t += dt
 	else:
@@ -549,6 +562,105 @@ func shift(dir: int) -> void:
 	gear = clampi(gear + dir, -1, max_gear())
 	shift_timer = 0.12
 
+## how far a point lies from the middle of the road, measured on the smooth line between the track's samples
+func _across(p: Vector3) -> Array:
+	var i := track_index
+	var fr := 0.0
+	for k in 3:
+		var a := (p - track.pts[i]).dot(track.fwd[i]) / track.step
+		var w := floori(a)
+		if w == 0 or k == 2:
+			fr = clampf(a, 0.0, 1.0)
+			break
+		i = ((i + clampi(w, -6, 6)) % track.n + track.n) % track.n
+	var j := (i + 1) % track.n
+	var r := track.right[i].lerp(track.right[j], fr).normalized()
+	var c := track.pts[i].lerp(track.pts[j], fr)
+	return [(p - c).dot(r), r, p.y - c.y, track.covered[i] == 1]
+
+const BARRIER_H := 1.1
+
+## The barrier on both sides of the road, met as one smooth line: the car slides along it, turns with it and loses speed
+## to it, with no joint or wall end to trip over. A car high enough goes over, and one that is past it is let go.
+func _barrier(dt: float) -> void:
+	rail_hit = false
+	if freeze:
+		return
+	var line := track.width * 0.5 + float(Track.SHOULDERS.get(str(track.world["biome"]), 3.0)) + 0.25
+	var lat0 := track.lateral(global_position, track_index)
+	var v := linear_velocity
+	if absf(lat0) >= line: # more than half over it: it tips over to the far side instead of hanging in the barrier
+		var rs := track.right[track_index] * signf(lat0)
+		var b0 := global_transform.basis
+		var half := absf(b0.x.dot(rs)) * float(car["wid"]) * 0.5 + absf(b0.z.dot(rs)) * float(car["len"]) * 0.5
+		var h0 := global_position.y - track.pts[track_index].y
+		if absf(lat0) < line + half + 0.3 and h0 < 0.9 and h0 > -2.0 and linear_velocity.dot(rs) < 4.0:
+			linear_velocity += rs * minf(4.0 - linear_velocity.dot(rs), 30.0 * dt)
+		return
+	if absf(lat0) + float(car["len"]) * 0.6 + v.length() * dt < line:
+		return
+	var b := global_transform.basis
+	var hx := float(car["wid"]) * 0.46
+	var hz := float(car["len"]) * 0.47
+	var y0 := float(spec["r"]) * 0.55
+	var heights := [y0] if b.y.y > 0.8 else [y0, y0 + float(car["hgt"]) * 0.6]
+	var com := global_transform * center_of_mass
+	var cons: Array = []
+	for x: float in [-hx, hx]:
+		for z: float in [-hz, 0.0, hz]:
+			for y: float in heights:
+				var p := global_transform * Vector3(x, y, z)
+				var q := _across(p)
+				var lat: float = q[0]
+				var gap := line - absf(lat)
+				if gap > 1.5 or float(q[2]) > (4.0 if q[3] else BARRIER_H) or float(q[2]) < -2.0:
+					continue
+				var n := -(q[1] as Vector3) * signf(lat)
+				n.y = 0.0
+				n = n.normalized()
+				var rc := p - com
+				rc.y = 0.0
+				var tg := Vector3(-n.z, 0.0, n.x)
+				var rn := Vector3.UP.cross(rc).dot(n)
+				var rt := Vector3.UP.cross(rc).dot(tg)
+				cons.append([n, tg, rn, rt, gap, 1.0 / (1.0 / _mass + rn * rn / inertia.y), 1.0 / (1.0 / _mass + rt * rt / inertia.y), 0.0, 0.0, p])
+	if cons.is_empty():
+		return
+	var wy := angular_velocity.y
+	var v0 := v
+	var w0 := wy
+	for c in cons: # how fast each corner may still move towards the barrier, and how much it springs back
+		var vn := v.dot(c[0]) + wy * float(c[2])
+		var gap: float = c[4]
+		var goal := -gap / dt if gap > 0.0 else minf(-gap * 6.0, 2.5)
+		if vn < -3.0 and vn < goal:
+			goal = maxf(goal, -vn * 0.08)
+		c.append(goal)
+	for it in 6:
+		for c in cons:
+			var n: Vector3 = c[0]
+			var jn := maxf(float(c[7]) + (float(c[10]) - (v.dot(n) + wy * float(c[2]))) * float(c[5]), 0.0)
+			var dj := jn - float(c[7])
+			c[7] = jn
+			v += n * dj / _mass
+			wy += float(c[2]) * dj / inertia.y
+			var tg: Vector3 = c[1]
+			var jt := clampf(float(c[8]) - (v.dot(tg) + wy * float(c[3])) * float(c[6]), -0.25 * jn, 0.25 * jn)
+			dj = jt - float(c[8])
+			c[8] = jt
+			v += tg * dj / _mass
+			wy += float(c[3]) * dj / inertia.y
+	var best := 0.0
+	for c in cons:
+		if float(c[7]) > best:
+			best = c[7]
+			rail_hit = true
+			rail_p = c[9]
+			rail_n = c[0]
+	if rail_hit:
+		linear_velocity += v - v0
+		angular_velocity.y += wy - w0
+
 func respawn(idx: int = -1) -> void:
 	if not track:
 		return
@@ -566,6 +678,28 @@ func respawn(idx: int = -1) -> void:
 	airborne_t = 0.0
 	track_index = i
 	reset_requested.emit()
+
+## back on its wheels where it lies, facing the way it faced, clear of the barrier beside it
+func set_upright() -> void:
+	stuck_t = 0.0
+	var f := -global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized() if f.length() > 0.3 else (track.fwd[track_index] if track else Vector3.FORWARD)
+	var p := global_position
+	if track:
+		var r := track.right[track_index]
+		var lat := track.lateral(p, track_index)
+		var line := track.width * 0.5 + float(Track.SHOULDERS.get(str(track.world["biome"]), 3.0)) + 0.25
+		var room := line - 0.15 - absf(f.cross(Vector3.UP).dot(r)) * float(car["wid"]) * 0.5 - absf(f.dot(r)) * float(car["len"]) * 0.5
+		if absf(lat) < line:
+			p -= r * (lat - clampf(lat, -room, room))
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.5, p + Vector3.DOWN * 6.0, Track.L_GROUND | Track.L_KERB)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		p.y = (hit["position"] as Vector3).y + 0.35
+	global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), p)
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
 
 func place_at(i: int, lateral: float, back: float) -> void:
 	i = (i % track.n + track.n) % track.n

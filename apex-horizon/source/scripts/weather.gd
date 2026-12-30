@@ -21,7 +21,7 @@ const HDRI := {
 
 # Per track: the sky used for each weather. Night storms use the overcast sky, darkened.
 const SKIES := {
-	"t01": ["qwantani_puresky", "citrus_orchard_puresky", "kloofendal_28d_misty_puresky", "kloofendal_overcast_puresky"],
+	"t01": ["kloofendal_48d_partly_cloudy_puresky", "citrus_orchard_puresky", "kloofendal_28d_misty_puresky", "kloofendal_overcast_puresky"],
 	"t02": ["syferfontein_18d_clear_puresky", "citrus_orchard_puresky", "kloofendal_overcast_puresky", "kloofendal_overcast_puresky"],
 	"t03": ["qwantani_puresky", "citrus_orchard_puresky", "kloofendal_28d_misty_puresky", "snow_field_puresky"],
 	"t04": ["kloofendal_48d_partly_cloudy_puresky", "kloppenheim_06_puresky", "overcast_soil_puresky", "kloofendal_overcast_puresky"],
@@ -80,7 +80,7 @@ func setup(t: Track, track_id: String, q: int) -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	# AgX, as in the reference game: bright colours roll off to white the way film does instead of clipping
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.glow_enabled = true
+	env.glow_enabled = not Game.web # the browser's glow is another kind and washes the picture out
 	env.glow_intensity = 1.0
 	env.glow_mix = 0.035
 	env.glow_bloom = 1.0
@@ -131,6 +131,8 @@ func setup(t: Track, track_id: String, q: int) -> void:
 	sun.light_angular_distance = 0.5
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
+	if Game.web: # the browser's renderer shows stripes on smooth paint with the full game's numbers
+		sun.shadow_bias = 0.07; sun.shadow_normal_bias = 2.6
 	if OS.get_environment("DBGSHD") != "":
 		sun.directional_shadow_max_distance = float(OS.get_environment("DBGSHD"))
 	add_child(sun)
@@ -154,7 +156,7 @@ func state(w: int) -> Dictionary:
 		"haze": 0.0, "haze_col": Color(0.75, 0.78, 0.82), "haze_h": 0.22, "stars": 0.0,
 		"sun_energy": 2.6, "sun_col": Color(1.0, 0.96, 0.9), "sun_az": az_t, "sun_el": float(HDRI[sky_name][1]),
 		"amb": 0.75, "fog": 0.00035, "fog_col": Color(0.7, 0.76, 0.84), "vfog": 0.0, "vfog_col": Color(0.85, 0.86, 0.88),
-		"wet": 0.0, "rain": 0.0, "snow": 0.0, "snow_cover": 0.0, "dust": 0.0, "night": false, "lightning": 0.0, "sky_show": 1.0, "dusk": 0.0, "deep": 0.0, "sea_blue": 0.0,
+		"wet": 0.0, "rain": 0.0, "snow": 0.0, "snow_cover": 0.0, "dust": 0.0, "night": false, "lightning": 0.0, "sky_show": 1.0, "dusk": 0.0, "rose": 0.0, "mir_lo": Color(0.62, 0.80, 0.98), "mir_hi": Color(0.16, 0.34, 0.66), "mir_sun": Color(0.6, 0.56, 0.48), "mir_town": Color(0.24, 0.27, 0.31), "bounce": Color(0.16, 0.155, 0.145), "deep": 0.0, "sea_blue": 0.0,
 		"cam_exposure": 1.0, "sat": 1.08, "contrast": 1.12, "sky_exposure": 1.0, "vfog_emit": 0.3, "cloud_con": 0.0,
 	}
 	match w:
@@ -179,7 +181,8 @@ func state(w: int) -> Dictionary:
 				"coast":
 					P["fog"] = 0.00008; P["fog_col"] = Color(0.6, 0.72, 0.9); P["sun_el"] = 40.0; P["contrast"] = 1.25; P["sat"] = 1.22; P["sky_show"] = 0.6; P["deep"] = 0.85; P["sea_blue"] = 1.0
 				"city":
-					P["fog"] = 0.00010; P["fog_col"] = Color(0.62, 0.74, 0.9); P["sun_el"] = 42.0; P["contrast"] = 1.2; P["sat"] = 1.18; P["sky_show"] = 0.65; P["deep"] = 0.55; P["sea_blue"] = 0.75
+					P["fog"] = 0.00020; P["fog_col"] = Color(0.68, 0.77, 0.88); P["sun_el"] = 44.0; P["contrast"] = 1.28; P["sat"] = 1.12; P["cam_exposure"] = 0.68; P["sky_show"] = 0.62; P["deep"] = 0.2; P["sea_blue"] = 0.7
+					if not Game.is_mobile: P["contrast"] = 1.36; P["sat"] = 1.14; P["cam_exposure"] = 0.72
 		1:
 			P["sun_energy"] = 2.4; P["sun_col"] = Color(1.0, 0.60, 0.30); P["sky_amb"] = 0.70; P["sky_show"] = 0.44; P["vfog_emit"] = 0.10; P["cam_exposure"] = 1.12; P["contrast"] = 1.18; P["dusk"] = 0.55 if biome == "forest" else 0.95; P["sun_el"] = 8.5; P["fog"] = 0.0008; P["fog_col"] = Color(0.95, 0.66, 0.42)
 			P["haze"] = 0.15; P["haze_col"] = Color(1.0, 0.7, 0.45); P["vfog"] = 0.004; P["vfog_col"] = Color(1.0, 0.82, 0.62); P["sat"] = 1.10
@@ -196,7 +199,7 @@ func state(w: int) -> Dictionary:
 				P["fog"] = 0.0001; P["vfog"] = 0.0003; P["haze"] = 0.02; P["sat"] = 1.16; P["cam_exposure"] = 1.06; P["contrast"] = 1.26
 			if biome == "city":
 				# the harbour sunset is clear: crisp tower silhouettes against a warm sky, deep shadows on the road
-				P["fog"] = 0.00006; P["vfog"] = 0.0003; P["haze"] = 0.02; P["cam_exposure"] = 1.04; P["sat"] = 1.14; P["contrast"] = 1.26
+				P["rose"] = 1.0; P["mir_lo"] = Color(0.48, 0.25, 0.30); P["mir_hi"] = Color(0.13, 0.13, 0.32); P["mir_sun"] = Color(1.7, 0.70, 0.20); P["mir_town"] = Color(0.13, 0.095, 0.115); P["bounce"] = Color(0.075, 0.055, 0.068); P["fog"] = 0.00016; P["fog_col"] = Color(0.60, 0.38, 0.44); P["vfog"] = 0.0003; P["haze"] = 0.02; P["cam_exposure"] = 1.04; P["sat"] = 1.14; P["contrast"] = 1.26
 			if biome == "alpine":
 				# thin mountain air: the peaks stay crisp against the sunset sky, as in the concept
 				P["fog"] = 0.00005; P["vfog"] = 0.0004; P["haze"] = 0.03; P["road_snow"] = 0.42; P["contrast"] = 1.25
@@ -215,7 +218,7 @@ func state(w: int) -> Dictionary:
 				"alpine":
 					P["cam_exposure"] = 0.86; P["road_snow"] = 0.35; P["fog"] = 0.0013; P["fog_col"] = Color(0.8, 0.84, 0.9); P["haze_col"] = Color(0.8, 0.84, 0.9)
 				"city":
-					P["rain"] = 0.12; P["fog"] = 0.0011
+					P["rain"] = 0.12; P["fog"] = 0.0011; P["mir_lo"] = Color(0.42, 0.45, 0.48); P["mir_hi"] = Color(0.34, 0.37, 0.41); P["mir_sun"] = Color(0, 0, 0); P["mir_town"] = Color(0.21, 0.22, 0.235); P["bounce"] = Color(0.05, 0.052, 0.055)
 				"coast":
 					P["fog"] = 0.0009
 		3:
@@ -316,14 +319,27 @@ func apply(w: int, w2 := -1, t := 0.0) -> void:
 	# the clear-day Stelvio art has dry black tarmac between the snow banks; snowfall covers it
 	track.set_wetness(float(P["wet"]), float(P["rain"]), float(P["snow_cover"]), float(P.get("road_snow", P["snow_cover"])))
 	track.set_night(night)
+	for m in track.front_mats:
+		m.set_shader_parameter("dusk", float(P["dusk"])); m.set_shader_parameter("sun_dir", d)
+		if P["night"]: m.set_shader_parameter("sky_lo", Vector3(0.05, 0.06, 0.08)); m.set_shader_parameter("sky_hi", Vector3(0.022, 0.028, 0.042)); m.set_shader_parameter("sky_sun", Vector3.ZERO); m.set_shader_parameter("town", Vector3(0.022, 0.022, 0.026)); m.set_shader_parameter("bounce", Vector3.ZERO)
+		else:
+			for q: Array in [["sky_lo", "mir_lo"], ["sky_hi", "mir_hi"], ["sky_sun", "mir_sun"], ["town", "mir_town"], ["bounce", "bounce"]]: var c: Color = P[q[1]]; m.set_shader_parameter(q[0], Vector3(c.r, c.g, c.b))
+		_town_shadow(m, w if t <= 0.0 else -1)
 	for m in track.water_mats:
 		m.set_shader_parameter("storm", float(P["rain"]) + float(P["snow"]) * 0.5); m.set_shader_parameter("blue", float(P["sea_blue"]))
-		var sa := deg_to_rad(float(P["sun_az"])); m.set_shader_parameter("sunset", float(P["dusk"])); m.set_shader_parameter("sun_dir", Vector3(sin(sa), 0.15, -cos(sa)))
+		var sa := deg_to_rad(float(P["sun_az"])); m.set_shader_parameter("sunset", float(P["dusk"])); m.set_shader_parameter("rose", float(P["rose"])); m.set_shader_parameter("sun_dir", Vector3(sin(sa), 0.15, -cos(sa)))
 	rain.emitting = float(P["rain"]) > 0.05
 	rain.amount_ratio = clampf(float(P["rain"]), 0.0, 1.0)
 	snow.emitting = float(P["snow"]) > 0.05
 	snow.amount_ratio = clampf(float(P["snow"]), 0.0, 1.0)
 	dust.emitting = float(P["dust"]) > 0.05
+
+## the shadows the city throws on itself, worked out beforehand for the sun of this weather (tools/world2/sunbake.py)
+func _town_shadow(m: ShaderMaterial, w: int) -> void:
+	var f := "res://data/world/%s_sun%d.res" % [tid, w]
+	if w < 0 or not ResourceLoader.exists(f): m.set_shader_parameter("sun_on", 0.0); return
+	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/world/%s_sun.json" % tid))[str(w)]; var r: Array = j["rect"]; var a: Array = j["axis"]
+	m.set_shader_parameter("sunmap", load(f)); m.set_shader_parameter("sunrect", Vector4(r[0], r[1], r[2], r[3])); m.set_shader_parameter("sunax", Vector3(a[0], a[1], a[2])); m.set_shader_parameter("sun_on", 1.0)
 
 func _sky_tex(n: String) -> Texture2D:
 	if sky_cache.has(n):
@@ -347,7 +363,7 @@ func _set_sky(P: Dictionary) -> void:
 	sky_mat.set_shader_parameter("exposure", float(P["sky_exposure"]))
 	# at night the sky is dimmed for the eye, but reflections and the sky light need it at a usable level
 	sky_mat.set_shader_parameter("radiance_boost", clampf(0.8 / maxf(float(P["sky_exposure"]), 0.01), 1.0, 5.0 if biome == "city" else 28.0) if P["night"] else 1.0)
-	sky_mat.set_shader_parameter("deep", float(P["deep"])); sky_mat.set_shader_parameter("show", float(P["sky_show"])); sky_mat.set_shader_parameter("dusk", float(P["dusk"]))
+	sky_mat.set_shader_parameter("deep", float(P["deep"])); sky_mat.set_shader_parameter("show", float(P["sky_show"])); sky_mat.set_shader_parameter("dusk", float(P["dusk"])); sky_mat.set_shader_parameter("rose", float(P["rose"]))
 	var sa_ := deg_to_rad(float(P["sun_az"])); var se_ := deg_to_rad(float(P["sun_el"])); sky_mat.set_shader_parameter("sun_dir", Vector3(cos(se_) * sin(sa_), sin(se_), -cos(se_) * cos(sa_)))
 	var sh: Color = P.get("shade", Color.WHITE); sky_mat.set_shader_parameter("shade", Vector3(sh.r, sh.g, sh.b))
 	sky_mat.set_shader_parameter("rift", Vector4(deg_to_rad(float(P.get("rift_az", 0.0))), 0.13, float(P.get("rift", 0.0)), 0.17))

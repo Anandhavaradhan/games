@@ -61,6 +61,8 @@ func _layout() -> void:
 func steer(current: float) -> float:
 	if not tilt:
 		return current
+	if Game.web:
+		return clampf(WebHost.tilt() / 5.5, -1.0, 1.0)
 	var acc := Input.get_accelerometer()
 	var landscape := absf(acc.x) > absf(acc.y)
 	var v := (acc.y if landscape else acc.x) / 5.5

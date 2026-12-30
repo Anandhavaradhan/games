@@ -260,10 +260,8 @@ func _procedural(typ: String) -> Mesh:
 			# shipping containers in the port yard: a box tinted per instance in the faded liveries of a real yard
 			var cb := BoxMesh.new()
 			cb.size = Vector3(12.2, 2.6, 2.44)
-			var cmat := StandardMaterial3D.new()
-			cmat.vertex_color_use_as_albedo = true
-			cmat.roughness = 0.6
-			cmat.metallic = 0.25
+			var cmat := Mats.shader("res://shaders/container.gdshader")
+			cmat.set_shader_parameter("macro", Mats.noise_tex()); cmat.set_shader_parameter("half_size", cb.size * 0.5); track.wet_mats.append(cmat)
 			cb.material = cmat
 			return cb
 		"arch":

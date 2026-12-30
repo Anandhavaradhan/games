@@ -46,6 +46,8 @@ func _ready() -> void:
 		show_welcome()
 	else:
 		show_main()
+	if Game.web and Cloud.mode != Cloud.GOOGLE:
+		WebHost.login_soon(Cloud.PROJECT)
 
 # ---------------------------------------------------------------- showroom
 func _build_stage() -> void:
@@ -65,7 +67,7 @@ func _build_stage() -> void:
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 1.1
-	e.glow_enabled = true
+	e.glow_enabled = not Game.web
 	e.glow_intensity = 0.5
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.05, 0.06, 0.08)
@@ -223,7 +225,8 @@ func show_main() -> void:
 	_btn(col, "Time Trial", func() -> void:
 		mode = "trial"
 		show_cars())
-	_btn(col, "LAN Multiplayer", show_lan)
+	if not Game.web: # a browser can't find other players on the network
+		_btn(col, "LAN Multiplayer", show_lan)
 	_btn(col, "Garage & Mastery", show_garage)
 	_btn(col, "Settings", show_settings)
 	if not Game.is_mobile:
@@ -326,12 +329,15 @@ func show_logout() -> void:
 
 func _start_login() -> void:
 	_push(_cancel_login)
-	var vb := _page("LOG IN WITH GOOGLE", "FINISH IT IN YOUR BROWSER")
+	var vb := _page("LOG IN WITH GOOGLE", "PICK YOUR ACCOUNT" if Game.web else "FINISH IT IN YOUR BROWSER")
 	var col := _col(vb, 660)
-	_note(col, "Google's own login page opens in your browser. Pick your account there, then come back here.", 620.0, UI.TEXT)
-	if Game.is_mobile:
-		_note(col, "If that page keeps loading at the end, just switch back to the game.")
-	_btn(col, "Open the page again", Cloud.open_login_page)
+	if Game.web:
+		_note(col, "Google's own login opens in a window of its own. Pick your account there.", 620.0, UI.TEXT)
+	else:
+		_note(col, "Google's own login page opens in your browser. Pick your account there, then come back here.", 620.0, UI.TEXT)
+		if Game.is_mobile:
+			_note(col, "If that page keeps loading at the end, just switch back to the game.")
+		_btn(col, "Open the page again", Cloud.open_login_page)
 	_btn(col, "Cancel", _cancel_login)
 	(col.get_child(-1) as Control).grab_focus.call_deferred()
 	Cloud.cancel_login() # an earlier try left with the back button

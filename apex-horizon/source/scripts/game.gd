@@ -23,14 +23,23 @@ var event: Dictionary = {}
 var last_result: Dictionary = {}
 var shot_args: Dictionary = {}
 var is_mobile := false
+var web := false             # playing in a browser: the tablet's assets, drawn by Godot's Compatibility renderer (tools/web)
+var touch := false           # show the on-screen controls
 
 func _ready() -> void:
-	is_mobile = OS.has_feature("mobile") or OS.get_name() == "Android"
+	web = OS.has_feature("web")
+	is_mobile = web or OS.has_feature("mobile") or OS.get_name() == "Android" or (OS.is_debug_build() and "--as-tablet" in OS.get_cmdline_user_args())
+	touch = DisplayServer.is_touchscreen_available() if web else is_mobile
 	if is_mobile:
 		# Android default: Medium (1) at 80% render scale, tuned for a high-end tablet such as the Galaxy Tab S10+;
 		# High (2) is there for the picture, Low (0) for slower phones. The PC build starts on Ultra.
 		settings["quality"] = 1
 		settings["render_scale"] = 0.8
+		if web and not touch: # a computer: more shadow detail and every dot, as far as WebPace lets it
+			settings["quality"] = 2
+			settings["render_scale"] = 1.0
+		elif web:
+			settings["render_scale"] = 1.0
 	else:
 		settings["quality"] = 3
 	_setup_input()
@@ -92,9 +101,19 @@ func start_from_args(args: Dictionary) -> void:
 
 func goto_menu() -> void:
 	_switch(load("res://scripts/menu.gd").new())
+	if web:
+		for i in 4: await get_tree().process_frame
+		WebHost.shown()
 
 func start_race(ev: Dictionary) -> void:
 	event = ev
+	if web:
+		if current and is_instance_valid(current): # out of the way first: a browser has little memory
+			current.queue_free(); current = null
+			await get_tree().process_frame
+		if not await WebHost.bring(str(ev["track"])):
+			goto_menu()
+			return
 	_switch(load("res://scripts/race.gd").new())
 
 func show_results(res: Dictionary) -> void:
@@ -235,6 +254,9 @@ func apply_video() -> void:
 	var q: int = settings["quality"]
 	vp.scaling_3d_scale = float(settings["render_scale"])
 	vp.mesh_lod_threshold = [6.0, 3.0, 1.7, 1.0][clampi(q, 0, 3)] * (2.0 if is_mobile else 1.0) # how many pixels a simplified shape may be off
+	if web:
+		WebHost.apply_video(vp, q)
+		return
 	if is_mobile:
 		# softer but same content: fewer pixels, 2x MSAA, one shadow atlas size down
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR

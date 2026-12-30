@@ -261,6 +261,28 @@ def redwood(seed):
     for k in range(16): a = r.uniform(0, 6.283); yy = r.uniform(7, c0); q = R0 * .9 + .7; Y.put(np.array([np.cos(a) * q, yy, np.sin(a) * q]), np.array([np.cos(a), -.3, np.sin(a)]), np.array([0, 1.0, 0]), r.uniform(.6, 1.0))
     return Y.done()
 
+def frond_cards(pic, seed):
+    """four fronds from one drawn picture on white: two greens, a yellowing one and a dead one"""
+    from scipy.ndimage import gaussian_filter as G; r = np.random.default_rng(seed); a = np.asarray(Image.open(pic).convert('RGB')).astype(np.float32) / 255
+    mx, mn = a.max(2), a.min(2); al = np.clip(np.maximum((.93 - mn) / .16, (mx - mn - .05) / .10), 0, 1); al[al < .15] = 0; lb, n = nd.label(al > .3); big = 1 + np.argmax(nd.sum(al > .3, lb, range(1, n + 1))); keep = nd.binary_dilation(lb == big, iterations=2); al *= keep
+    ys, xs = np.where(al > .5); y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max(); a, al = a[y0:y1 + 1, x0:x1 + 1], al[y0:y1 + 1, x0:x1 + 1]
+    c = (a - (1 - al[..., None])) / np.maximum(al[..., None], .2); c = np.clip(c, 0, 1); w = G((al > .85).astype(np.float32), 5)[..., None]; fill = np.stack([G(c[..., i] * (al > .85), 5) for i in range(3)], -1) / (w + 1e-4); mean = c[al > .85].mean(0); c = np.where(al[..., None] > .85, c, np.where(w > .01, fill, mean))
+    # the drawn leaf has wide gaps: two more copies slide in between its leaflets, narrower ones towards the stalk, as on a date palm
+    h0, w0 = al.shape; ax = int(np.argmax(al[:, int(w0 * .06):int(w0 * .16)].sum(1))); src = np.dstack([c, al]); out = np.zeros_like(src)
+    for dx, sy, sh in ((.028, .80, .72), (.014, .90, .86), (0, 1.0, 1.0)):
+        yy = (np.arange(h0) - ax) / sy + ax; xx = np.arange(w0) - dx * w0; q = np.stack([nd.map_coordinates(src[..., i], np.meshgrid(yy, xx, indexing='ij'), order=1, cval=0) for i in range(4)], -1); q[..., :3] *= sh; k = q[..., 3:]; k = np.where(k > .02, k, 0); out[..., :3] = out[..., :3] * (1 - k) + q[..., :3] * k + 0 * k; out[..., 3:] = np.maximum(out[..., 3:], k)
+    al = out[..., 3]; m9 = al > .85; w = G(m9.astype(np.float32), 5)[..., None]; fill = np.stack([G(out[..., i] * m9, 5) for i in range(3)], -1) / (w + 1e-4); c = np.where(m9[..., None], out[..., :3], np.where(w > .01, fill, mean)); c, al = c[:, int(w0 * .10):], al[:, int(w0 * .10):]
+    A = np.zeros((1024, 1024, 4), np.float32); Nm = np.full((1024, 1024, 3), .5, np.float32); Nm[..., 2] = 1; lum = lambda q: q @ np.array([.3, .59, .11], np.float32)
+    for v in range(4):
+        q, m = c.copy(), al.copy()
+        if v % 2: q, m = q[::-1], m[::-1]
+        im = np.asarray(Image.fromarray((np.dstack([q, m]) * 255).astype(np.uint8), 'RGBA').resize((1016, 248), Image.LANCZOS)).astype(np.float32) / 255; q, m = im[..., :3].copy(), im[..., 3]; l = lum(q)[..., None]; g = l / l[m > .5].mean()
+        tgt = np.array([[.27, .34, .16], [.31, .37, .19], [.42, .42, .20], [.47, .38, .24]][v]); q = q / q[m > .5].mean(0) * tgt * .45 + tgt * g * .55 if v < 3 else tgt * g ** .8
+        if v == 3: m = m * (1 - .8 * (nd.zoom(r.random((6, 128)), (248 / 6, 1016 / 128), order=1)[:248, :1016] > .74))
+        q = np.clip(q, 0, 1); h = G(l[..., 0] * m, 1.2); gy, gx = np.gradient(h); A[v * 256 + 4:v * 256 + 252, 4:1020] = np.dstack([q, m]); Nm[v * 256 + 4:v * 256 + 252, 4:1020] = np.dstack([.5 - gx * 3.0, .5 + gy * 3.0, np.ones_like(gx)]).clip(0, 1)
+        A[v * 256:v * 256 + 4, :, :3] = tgt; A[v * 256 + 252:v * 256 + 256, :, :3] = tgt
+    return A, Nm
+
 def palm(name, seed, H, nf=34, L=3.3, droop=1.0, skirt=10):
     """feather palm: leaflets modelled one by one, photographed as four fronds, then hung round the crown on folded, arching strips"""
     r = np.random.default_rng(seed); V, U, N_, T = [], [], [], []; nv = 0; ramp = np.zeros((1, 64, 64, 4), np.uint8); ramp[..., 3] = 255
@@ -279,9 +301,11 @@ def palm(name, seed, H, nf=34, L=3.3, droop=1.0, skirt=10):
         for j in range(20): # rachis
             t0, t1 = j / 20 * L, (j + 1) / 20 * L; w0 = .030 * (1 - j / 20) + .004; q = nv; V += [[t0, -w0, .02], [t0, w0, .02], [t1, w0, .02], [t1, -w0, .02]]; U += [[.7, .5]] * 4; N_ += [[0, 0, 1.0]] * 4; T += [[q, q + 1, q + 2], [q, q + 2, q + 3]]; nv += 4
         c, n = shot(np.array(V), np.array(U), np.array(N_), np.array(T, np.int64), np.zeros(len(T), np.int64), ramp, np.eye(3), (-.02, L * 1.02, -W, W), (1016, 248)); A[v * 256 + 4:v * 256 + 252, 4:1020] = c; Nm[v * 256 + 4:v * 256 + 252, 4:1020] = n
+    pic = os.environ.get('PIC', '/home/user/img/out/') + 'l_frond.png'
+    if os.path.exists(pic): A, Nm = frond_cards(pic, seed)
     save(A, Nm, name); VV, NN, UU, CC, TT = [], [], [], [], []; nv = 0; lean = r.uniform(-.06, .06, 2); base = lambda t: np.array([lean[0] * t * t * H + .12 * np.sin(t * 4 + seed), t * H, lean[1] * t * t * H]); top = base(1.0)
     for k in range(nf + skirt):
-        dead = k >= nf; e0 = 1.35 - 1.75 * (k / nf) ** .9 if not dead else r.uniform(-1.25, -.8); az = k * 2.39996 + r.uniform(-.15, .15); S = 8; q = top + np.array([0, .15 - .25 * (k / (nf + skirt)), 0]); an = e0; LL = L * r.uniform(.88, 1.08) * (.82 if dead else 1) * (.75 + .25 * min(k / 6, 1)); card = 3 if dead else r.integers(3); h = np.array([np.cos(az), 0, np.sin(az)]); sd = np.array([-h[2], 0, h[0]]); fold = .55 if not dead else .2; tw = r.uniform(-.35, .35); hs = r.random()
+        dead = k >= nf; e0 = 1.35 - 1.75 * (k / nf) ** .9 if not dead else r.uniform(-1.25, -.8); az = k * 2.39996 + r.uniform(-.15, .15); S = 8; q = top + np.array([0, .15 - .25 * (k / (nf + skirt)), 0]); an = e0; LL = L * r.uniform(.88, 1.08) * (.82 if dead else 1) * (.75 + .25 * min(k / 6, 1)); card = 3 if dead else (2 if r.random() < .10 + .25 * (k / nf) ** 3 else r.integers(2)); h = np.array([np.cos(az), 0, np.sin(az)]); sd = np.array([-h[2], 0, h[0]]); fold = .55 if not dead else .2; tw = r.uniform(-.35, .35); hs = r.random()
         for j in range(S + 1):
             t = j / S; d = h * np.cos(an) + np.array([0, np.sin(an), 0]); up = -h * np.sin(an) + np.array([0, np.cos(an), 0]); s2 = sd * np.cos(tw * t) + up * np.sin(tw * t); u2 = np.cross(d, s2); u2 = u2 if u2 @ up > 0 else -u2; ww = W * LL / L
             for e, vv in ((-1, 0), (0, .5), (1, 1)): VV.append(q + s2 * e * ww * np.cos(fold) + u2 * abs(e) * ww * np.sin(fold) * (.9 - 1.3 * t)); n = u2 * .8 + np.array([0, .3, 0]) - s2 * e * .45; NN.append(n / np.linalg.norm(n)); UU.append([(4 + 1016 * t) / 1024, (card * 256 + 4 + 248 * vv) / 1024]); CC.append([np.clip(.45 + .6 * t - (.25 if dead else 0), 0, 1), np.clip(.55 + .45 * t, 0, 1), hs, 1])
@@ -296,7 +320,7 @@ def palm(name, seed, H, nf=34, L=3.3, droop=1.0, skirt=10):
     c = np.stack([np.where(b['v'][:, 1] > H * .93, .5, .95), np.clip(b['v'][:, 1] / H, 0, 1) * .3, np.zeros(len(b['v'])), np.ones(len(b['v']))], 1); R.surf(b['v'], b['n'], b['uv'], c, b['t'], name + '_w0')
     hgt = float(VV[:, 1].max()); rd = float(np.percentile(np.hypot(VV[:, 0], VV[:, 2]), 99.5)); cd = (A * 255).astype(np.uint8); bk = np.dstack([np.asarray(Image.open(tx['alb']).convert('RGB').resize((1024, 1024))), np.full((1024, 1024), 255, np.uint8)])
     impostor([(VV, UU, NN, TT[:, [0, 1, 2]].astype(np.int64), np.zeros(len(TT), np.int64), cd[None]), (b['v'], b['uv'], b['n'], b['t'].astype(np.int64), np.zeros(len(b['t']), np.int64), bk[None])], rd, hgt, (256, 512), name); R.close(hgt=hgt, rad=rd, views=8); print(name, 'h %.1f r %.1f' % (hgt, rd), len(TT), flush=True)
-PALMS = {'palm_a': dict(seed=1, H=9.0, droop=.62), 'palm_b': dict(seed=2, H=12.5, nf=32, L=3.1, skirt=14, droop=.72), 'palm_c': dict(seed=3, H=6.2, nf=38, L=3.8, skirt=5, droop=.55)}
+PALMS = {'palm_a': dict(seed=1, H=9.0, nf=52, skirt=16, droop=.62), 'palm_b': dict(seed=2, H=12.5, nf=48, L=3.0, skirt=24, droop=.72), 'palm_c': dict(seed=3, H=6.2, nf=56, L=3.8, skirt=8, droop=.55)}
 B = lambda **k: k
 LIST = {
  'fir_a': B(slug='fir_tree_01', node='_a_', K=330, imp=(256, 512), ay=2.2), 'fir_b': B(slug='fir_tree_01', node='_b_', K=280, imp=(256, 512), ay=2.2),

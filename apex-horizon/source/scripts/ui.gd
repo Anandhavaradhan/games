@@ -28,6 +28,9 @@ static func font(kind := "ui") -> Font:
 			fv2.base_font = load("res://assets/fonts/Orbitron.ttf")
 			fv2.variation_opentype = {"wght": 600}
 			f = fv2
+	if Game.web: # a browser lends the game no letters of its own: arrows come with it
+		var b: Font = f.base_font if f is FontVariation else f
+		if b.fallbacks.is_empty(): b.fallbacks = [WebHost.symbols()]
 	_fonts[kind] = f
 	return f
 

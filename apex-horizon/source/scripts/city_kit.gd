@@ -9,9 +9,7 @@ var track: Track
 var bag := {}             # [piece, chunk] -> [[transform, custom], ...]
 var rng := RandomNumberGenerator.new()
 const CH := 420.0
-const TALL := ["glass0", "glass1", "glass2", "glass3", "condo0", "condo1", "office0", "office0", "office1", "office1", "glass3"]
-const MID := ["condo2", "office0", "office1", "office2", "ribbon0", "ribbon1", "ribbon1", "office2", "condo1"]
-const LOW := ["low0", "low1", "low2", "ribbon0", "office2", "low1"]
+static var _pool := {}   # tall | mid | low | far | tree -> buildings of towers.py
 
 static func _load() -> void:
 	if not _parts.is_empty():
@@ -24,10 +22,58 @@ static func _load() -> void:
 	root.free()
 	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/world/city_kit.json"))
 	for k: String in js: _dim[k] = Vector3(js[k]["dim"][0], js[k]["dim"][1], js[k]["dim"][2])
+	# stands, fans, boats, parked cars and tents (tools/world2/photocity.py)
+	root = (load("res://data/world/city_kit2.scn") as PackedScene).instantiate()
+	for c: MeshInstance3D in root.get_children():
+		var a := str(c.name).split("__")
+		if not _parts.has(a[0]): _parts[a[0]] = []
+		_parts[a[0]].append([a[1], c.mesh, c.position])
+	root.free()
+	var j2: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/world/city_kit2.json"))
+	for k: String in j2["blocks"]:
+		var b: Dictionary = j2["blocks"][k]; _dim[k] = Vector3(b["dim"][0], b["dim"][1], b["dim"][2])
+	# the city's buildings (tools/world2/towers.py): one material, one sheet of fronts
+	root = (load("res://data/world/city_kit3.scn") as PackedScene).instantiate()
+	for c: MeshInstance3D in root.get_children():
+		var a := str(c.name).split("__"); _parts[a[0]] = [[a[1], c.mesh, c.position]]
+	root.free()
+	_town = JSON.parse_string(FileAccess.get_file_as_string("res://data/world/city_kit3.json"))
+	for k: String in _town["blocks"]:
+		var b: Dictionary = _town["blocks"][k]; _dim[k] = Vector3(b["dim"][0], b["dim"][1], b["dim"][2]); var pn := str(b["pool"])
+		if not _pool.has(pn): _pool[pn] = []
+		_pool[pn].append(k)
+static var _town := {}
+
+func _city_mat() -> Material:
+	var m := Mats.shader("res://shaders/city.gdshader"); var fa := PackedVector4Array(); var fb := PackedVector4Array(); fa.resize(32); fb.resize(32); var i := 0
+	for l: Dictionary in _town["layers"]:
+		fa[i] = Vector4(l["cells"][0], l["cells"][1], l["lit"], l["depth"]); fb[i] = Vector4(l["m"][0], l["m"][1], 0, 0); i += 1
+	fa[30] = Vector4(1, 1, 0, 0); fb[30] = Vector4(1, 1, 0, 0)
+	m.set_shader_parameter("fa", fa); m.set_shader_parameter("fb", fb); m.set_shader_parameter("fronts", load("res://assets/city/fronts.png")); m.set_shader_parameter("skyline", Mats.tex("res://assets/city/skyline.png")); m.set_shader_parameter("macro", Mats.noise_tex())
+	track.lamp_mats.append(m); track.wet_mats.append(m); track.front_mats.append(m)
+	return m
+
+## stands, boats, parked cars and their people (tools/world2/photocity.py)
+func _front_mat(nm: String) -> Material:
+	if nm == "trim":
+		var q := Mats.shader("res://shaders/trim.gdshader"); q.set_shader_parameter("macro", Mats.noise_tex()); track.wet_mats.append(q); return q
+	if nm == "boat":
+		var bt := Mats.shader("res://shaders/boat.gdshader"); bt.set_shader_parameter("macro", Mats.noise_tex()); track.lamp_mats.append(bt); return bt
+	if nm == "parked" or nm == "white":
+		var pk := Mats.shader("res://shaders/parked.gdshader"); pk.set_shader_parameter("macro", Mats.noise_tex()); pk.set_shader_parameter("white", 1.0 if nm == "white" else 0.0); track.wet_mats.append(pk); return pk
+	if nm == "crowd":
+		var c := Mats.shader("res://shaders/crowd.gdshader"); c.set_shader_parameter("alb", Mats.tex("res://assets/city/crowd.png")); track.lamp_mats.append(c); return c
+	return null
 
 func mat(nm: String) -> Material:
 	if _mat.has(nm): return _mat[nm]
 	var m: Material
+	if nm == "city":
+		m = _city_mat(); _mat[nm] = m
+		return m
+	if nm.begins_with("ph_") or nm.begins_with("px_"):
+		m = _front_mat(nm.trim_prefix("ph_")); _mat[nm] = m
+		return m
 	match nm:
 		"glass", "glasslow", "window", "lobby":
 			var g := Mats.shader("res://shaders/glass2.gdshader")
@@ -71,7 +117,12 @@ func mat(nm: String) -> Material:
 	_mat[nm] = m
 	return m
 
+func _pick(h: float) -> Array:
+	var nm := "tall" if h > 85.0 else ("mid" if h > 26.0 else "low")
+	return _pool[nm]
+
 func put(piece: String, x: Transform3D, cd := Color(-1, 0, 0, 0)) -> void:
+	if not _parts.has(piece): return
 	var key := [piece, int(floor(x.origin.x / CH)), int(floor(x.origin.z / CH))]
 	if not bag.has(key): bag[key] = []
 	bag[key].append([x, cd if cd.r >= 0.0 else Color(rng.randf(), rng.randf(), 0, 0)])
@@ -129,31 +180,117 @@ func build(t: Track) -> void:
 			var s := Vector3(float(it[4]), float(it[5]), float(it[6]))
 			var p := Vector3(float(it[0]), float(it[1]), float(it[2]))
 			var g := t.td.height_at(p.x, p.z)
-			if p.z < -280.0 and p.x > -90.0 and p.x < 1140.0: continue
+			if (p.z < -280.0 and p.x > -90.0 and p.x < 1140.0) or Rect2(1190, -400, 460, 800).has_point(Vector2(p.x, p.z)) or Rect2(530, 60, 360, 350).has_point(Vector2(p.x, p.z)) or Rect2(-20, 80, 235, 185).has_point(Vector2(p.x, p.z)): continue
 			if absf(p.x) < 1700.0 and absf(p.z) < 1700.0 and g > water: p.y = g - 0.3
 			else: p.y = maxf(p.y, water + 1.5)
 			if it.size() > 8 and int(it[8]) == 1:
-				_fit("shed", p, float(it[3]), s); continue
-			var pool: Array = TALL if s.y > 85.0 else (MID if s.y > 26.0 else LOW)
-			var best := ""; var bs := 1e9
-			for k in 4:
-				var nm: String = pool[rng.randi() % pool.size()]; var d: Vector3 = _dim[nm]
-				var e := absf(log(s.y / d.y)) + 0.6 * absf(log((s.x * s.z) / (d.x * d.z))) + rng.randf() * 0.25
-				if e < bs: bs = e; best = nm
-			_fit(best, p, float(it[3]), s)
-	_district(); _port(water); _marina(water); _stands()
-	flush({"person0": 220.0, "person1": 220.0, "person2": 220.0, "pontoon": 1500.0, "cruiser": 900.0})
+				_fit("ware", p, float(it[3]), s); continue
+			_plot(_pick(s.y), p, float(it[3]), s)
+	_district(); _port(water); _marina(water); _stands(); _fans(); _paddock(); _lay_streets(); _sprawl()
+	if OS.has_environment("CITY_DUMP"): _dump()
+	flush({"pontoon": 1500.0, "cruiser": 900.0, "sportboat": 1100.0, "hatch": 420.0, "suv": 420.0, "saloon": 420.0, "van": 420.0, "tent": 900.0, "lorry": 1200.0})
 
-## the skyline straight across the bay: streets of towers behind a promenade, tallest in the middle
+## the town across the bay and up the hills (tools/world2/sprawl.py): thousands of small houses and tree crowns, one mesh of each kind per quarter of the horizon
+func _sprawl() -> void:
+	var f := "res://data/world/%s_sprawl.json" % track.td.id
+	if not FileAccess.file_exists(f): return
+	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(f))
+	for nm: String in j:
+		if not _parts.has(nm): continue
+		var a: Array = j[nm]; var by := {}
+		for i in range(0, a.size(), 5):
+			var q := int(floor(atan2(float(a[i + 2]), float(a[i]) - 350.0) / (PI / 3.0))); if not by.has(q): by[q] = []
+			by[q].append(Transform3D(Basis(Vector3.UP, float(a[i + 3])) * Basis.from_scale(Vector3.ONE * float(a[i + 4])), Vector3(float(a[i]), float(a[i + 1]), float(a[i + 2]))))
+		for q: int in by:
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = _parts[nm][0][1]; mm.instance_count = by[q].size(); var o := Transform3D(Basis(), _parts[nm][0][2])
+			for k in mm.instance_count: mm.set_instance_transform(k, (by[q][k] as Transform3D) * o); mm.set_instance_custom_data(k, Color(rng.randf(), rng.randf(), 0, 0))
+			var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat("city"); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.name = "sprawl_%s_%d" % [nm, q]; add_child(mi)
+
+## where every building stands, for tools/world2/sunbake.py
+func _dump() -> void:
+	var L := []
+	for key: Array in bag:
+		if not _town["blocks"].has(key[0]): continue
+		for q: Array in bag[key]: var x: Transform3D = q[0]; L.append([key[0], x.origin.x, x.origin.y, x.origin.z, x.basis.x.x, x.basis.x.z, x.basis.z.x, x.basis.z.z, x.basis.y.y])
+	var f := FileAccess.open(OS.get_environment("CITY_DUMP"), FileAccess.WRITE); f.store_string(JSON.stringify(L)); f.close()
+
+## a building that suits this plot, scaled to it
+## the towers that close the main straight and stand behind the marina are chosen by hand: plot (x, z in metres) -> building
+const SEEN := {"1319,-60": "sail", "1350,-8": "taper", "1320,-8": "w_glass1", "1319,62": "w_white1", "1350,62": "granite", "1313,-130": "w_teal1", "1352,184": "teal",
+	"264,-439": "drum", "299,-469": "precast", "316,-439": "gonflats", "369,-469": "sail", "414,-439": "granite", "444,-439": "w_teal1", "446,-517": "black1", "483,-439": "notch", "517,-439": "taper", "569,-439": "w_white1", "678,-439": "deco", "724,-439": "w_glass1"}
+func _plot(pool: Array, p: Vector3, yaw: float, s: Vector3) -> void:
+	var best := ""; var bs := 1e9
+	var by_hand := str(SEEN.get("%d,%d" % [roundi(p.x), roundi(p.z)], ""))
+	for k in 9:
+		var nm: String = pool[rng.randi() % pool.size()]; var d: Vector3 = _dim[nm]
+		var e := maxf(absf(log(s.y / d.y)) - 0.15, 0.0) + 0.4 * absf(log((s.x * s.z) / (d.x * d.z))) + rng.randf() * 0.3 + 0.22 * float(_used.get(nm, 0))
+		if e < bs: bs = e; best = nm
+	if _parts.has(by_hand): best = by_hand
+	for k: String in _used: _used[k] = float(_used[k]) * 0.8 # what stands next door is not built again so soon
+	_used[best] = float(_used.get(best, 0)) + 1.0; _fit(best, p, yaw, s)
+var _used := {}
+var _line := PackedVector2Array()
+## metres to the middle of the track, to within a few
+func _away(x: float, z: float) -> float:
+	if _line.is_empty():
+		for i in range(0, track.td.n, 8): _line.append(Vector2(track.td.pts[i].x, track.td.pts[i].z))
+	var b := 1e12; var q := Vector2(x, z)
+	for p in _line: b = minf(b, p.distance_squared_to(q))
+	return sqrt(b)
+var _streets: Array = [] # [from, to, half width, is a street]
+
+## city blocks: rows of buildings shoulder to shoulder with streets between them. area in metres, size of one block, street width, height(x, z)
+func _quarter(area: Rect2, block: Vector2, street: float, height: Callable, clear := 34.0, lo := 0.3, hi := 14.0) -> void:
+	var z := area.position.y
+	while z + block.y <= area.end.y + 1.0:
+		var x := area.position.x
+		while x + block.x <= area.end.x + 1.0:
+			var rows := 2 if block.y > 46.0 else 1; var dz := block.y / rows
+			for r in rows:
+				var q := x
+				while q < x + block.x - 14.0:
+					var c := Vector3(q + 14.0, 0, z + dz * (r + 0.5)); var h: float = height.call(c.x, c.z)
+					var w := minf(rng.randf_range(26.0, 46.0) if h > 30.0 else rng.randf_range(20.0, 40.0), x + block.x - q); c.x = q + w * 0.5; q += w + (0.6 if rng.randf() < 0.55 else rng.randf_range(4.0, 11.0))
+					var ok := true
+					for e: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2.ZERO]:
+						var px := c.x + e.x * w * 0.5; var pz := c.z + e.y * dz * 0.5; var g := track.td.height_at(px, pz)
+						if g < lo or g > hi or _away(px, pz) < clear: ok = false
+					if not ok or rng.randf() < 0.05: continue
+					_plot(_pick(h), Vector3(c.x, track.td.height_at(c.x, c.z) - 0.2, c.z), (PI if r == 0 else 0.0), Vector3(w, h, dz - rng.randf_range(0.0, 3.0)))
+			_streets.append([Vector3(x + block.x + street * 0.5, 0, z - street * 0.5), Vector3(x + block.x + street * 0.5, 0, z + block.y + street * 0.5), street * 0.5 - 2.6, true])
+			x += block.x + street
+		_streets.append([Vector3(area.position.x, 0, z - street * 0.5), Vector3(area.end.x, 0, z - street * 0.5), street * 0.5 - 2.6, true])
+		z += block.y + street
+
+## tarmac laid a hand above the paving, following the ground, with parking bays along the kerbs
+func _lay_streets() -> void:
+	if _streets.is_empty(): return
+	var V := PackedVector3Array(); var N := PackedVector3Array(); var U := PackedVector2Array(); var C := PackedColorArray(); var I := PackedInt32Array(); var lift := 0.07
+	for s: Array in _streets:
+		var a: Vector3 = s[0]; var b: Vector3 = s[1]; var d := (b - a).normalized(); var r := Vector3(-d.z, 0, d.x); var L := a.distance_to(b); var n := maxi(1, int(L / 9.0)); var hw: float = s[2]; var last := -1; lift += 0.0007
+		for k in n + 1:
+			var p := a.lerp(b, float(k) / n); var g := track.td.height_at(p.x, p.z)
+			if g < 0.3 or g > 14.0 or _away(p.x, p.z) < 13.0 + hw: last = -1; continue
+			var i := V.size()
+			for e: float in [-1.0, 1.0]:
+				var q := p + r * e * hw; V.append(Vector3(q.x, maxf(track.td.height_at(q.x, q.z), g) + lift, q.z)); N.append(Vector3.UP); U.append(Vector2(e * hw, L * k / n)); C.append(Color(hw / 20.0, 1.0 if s[3] else 0.0, 0))
+			if last >= 0: I.append_array(PackedInt32Array([last, i, last + 1, last + 1, i, i + 1]))
+			last = i
+	if I.is_empty(): return
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = N; arr[Mesh.ARRAY_TEX_UV] = U; arr[Mesh.ARRAY_COLOR] = C; arr[Mesh.ARRAY_INDEX] = I
+	var st := SurfaceTool.new(); st.create_from_arrays(arr); st.generate_tangents()
+	var m := Mats.shader("res://shaders/street.gdshader"); m.set_shader_parameter("alb", Mats.tex("res://assets/world/asphalt_a.jpg")); m.set_shader_parameter("nrm", Mats.tex("res://assets/world/asphalt_n.jpg")); m.set_shader_parameter("macro", Mats.noise_tex()); track.wet_mats.append(m)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.name = "streets"; add_child(mi)
+
+## the city round the harbour: towers behind the promenade to the north, more at the end of the long straight, lower blocks behind the paddock
 func _district() -> void:
-	for row in 5:
-		var z := -338.0 - row * 72.0; var x := -70.0
-		while x < 1120.0:
-			var c := exp(-pow((x - 470.0) / 330.0, 2.0)); var h := lerpf(28.0, 178.0, c * rng.randf_range(0.25, 1.0)) * (0.55 if row == 0 else 1.0) + rng.randf_range(0.0, 26.0)
-			var w := rng.randf_range(28.0, 46.0); var d := rng.randf_range(26.0, 42.0); var pool: Array = TALL if h > 85.0 else (MID if h > 27.0 else LOW)
-			var p := Vector3(x + w * 0.5, 0.0, z + rng.randf_range(-5.0, 5.0)); var g := track.td.height_at(p.x, clampf(p.z, -520.0, 0.0))
-			if g > -1.0 and rng.randf() < 0.9: _fit(pool[rng.randi() % pool.size()], Vector3(p.x, maxf(g, 0.8) - 0.3, p.z), 0.0 if rng.randf() < 0.5 else PI, Vector3(w, h, d))
-			x += w + rng.randf_range(9.0, 26.0)
+	_quarter(Rect2(-64, -352, 1200, 62), Vector2(136, 26), 18.0, func(_x: float, _z: float) -> float: return rng.randf_range(17.0, 30.0))
+	_quarter(Rect2(-64, -640, 1200, 270), Vector2(136, 60), 18.0, func(x: float, z: float) -> float:
+		var c := exp(-pow((x - 520.0) / 330.0, 2.0)); return rng.randf_range(26.0, 60.0) + c * pow(rng.randf(), 0.7) * (120.0 if z > -430.0 else 205.0))
+	_quarter(Rect2(1222, -330, 400, 720), Vector2(60, 104), 18.0, func(x: float, z: float) -> float:
+		var c := exp(-pow((z - 10.0) / 230.0, 2.0)); return (rng.randf_range(20.0, 44.0) if x < 1290.0 else rng.randf_range(30.0, 70.0) + c * pow(rng.randf(), 0.7) * 170.0))
+	_quarter(Rect2(548, 124, 320, 270), Vector2(92, 52), 16.0, func(_x: float, z: float) -> float: return rng.randf_range(14.0, 26.0) + smoothstep(120.0, 330.0, z) * rng.randf_range(0.0, 70.0))
+	_quarter(Rect2(-10, 92, 220, 170), Vector2(96, 50), 16.0, func(_x: float, _z: float) -> float: return rng.randf_range(16.0, 46.0))
 	put("terminal", Transform3D(Basis(), Vector3(700, 0.7, -306))); put("terminal", Transform3D(Basis(), Vector3(210, 0.7, -306)))
 
 func _port(water: float) -> void:
@@ -163,7 +300,7 @@ func _port(water: float) -> void:
 	for k in 5: put("crane", Transform3D(bs, a + along * (30.0 + 68.0 * k) - out * 14.0))
 	var bc := Basis(along, Vector3.UP, along.cross(Vector3.UP)); var o := a + along * 170.0 + out * 26.0; o.y = water - 1.0
 	put("ship", Transform3D(bc, o), Color(0.4, 0, 0, 0))
-	var bm := BoxMesh.new(); bm.size = Vector3(12.0, 2.55, 2.4); var cm := StandardMaterial3D.new(); cm.vertex_color_use_as_albedo = true; cm.roughness = 0.65; bm.material = cm
+	var bm := BoxMesh.new(); bm.size = Vector3(12.0, 2.55, 2.4); var cm := Mats.shader("res://shaders/container.gdshader"); cm.set_shader_parameter("macro", Mats.noise_tex()); cm.set_shader_parameter("half_size", bm.size * 0.5); track.wet_mats.append(cm); bm.material = cm
 	var xs := []
 	for i in 9:
 		for j in 11:
@@ -175,8 +312,9 @@ func _port(water: float) -> void:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; add_child(mi)
 
 func _marina(water: float) -> void:
+	var big := "motoryacht"; var small := "sportboat"
 	var boat := func(p: Vector3, yaw: float) -> void:
-		var u := rng.randf(); var nm := "cruiser" if u < 0.34 else ("sail0" if u < 0.68 else ("yacht1" if u < 0.9 else "yacht0")); var s := rng.randf_range(0.85, 1.12)
+		var u := rng.randf(); var nm := small if u < 0.34 else ("sail0" if u < 0.66 else ("midyacht" if u < 0.92 else big)); var s := rng.randf_range(0.85, 1.12)
 		put(nm, Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.03, 0.03)) * Basis.from_scale(Vector3(s, s, s)), Vector3(p.x, water + rng.randf_range(-0.06, 0.04), p.z)))
 	for row in 4:
 		var z: float = [-46.0, -84.0, -124.0, -166.0][row]
@@ -187,25 +325,46 @@ func _marina(water: float) -> void:
 			for j in 5:
 				for side: float in [-1.0, 1.0]:
 					if row < 2 and rng.randf() < 0.42: # a big yacht takes the whole berth, its decks and radar mast standing above the harbour wall
-						var s := rng.randf_range(0.8, 1.12); put("yacht0" if rng.randf() < 0.6 else "sail0", Transform3D(Basis(Vector3.UP, side * -PI * 0.5 + rng.randf_range(-0.03, 0.03)) * Basis.from_scale(Vector3(s, s, s) * (1.05 if row else 1.55)), Vector3(x - 18.0 + 12.0 * j, water, z + side * 14.0))); continue
+						var s := rng.randf_range(0.8, 1.12); put(big if rng.randf() < 0.68 else "sail0", Transform3D(Basis(Vector3.UP, side * -PI * 0.5 + rng.randf_range(-0.03, 0.03)) * Basis.from_scale(Vector3(s, s, s) * (1.0 if row else 1.25)), Vector3(x - 18.0 + 12.0 * j, water, z + side * 14.0))); continue
 					for q: float in [-3.2, 3.2]:
 						if rng.randf() < 0.84: boat.call(Vector3(x - 18.0 + 12.0 * j + q, 0, z + side * 8.2), side * -PI * 0.5 + (PI if rng.randf() < 0.3 else 0.0))
 	for k in 46: # out in the bay and under the bridge
 		var p := Vector3(rng.randf_range(0, 950), 0, rng.randf_range(-262, -180)) if k < 20 else Vector3(rng.randf_range(-20, 620), 0, rng.randf_range(560, 1100))
 		if track.td.height_at(p.x, p.z) < water - 1.0: boat.call(p, rng.randf() * TAU)
 
+## grandstands full of people beside both straights and across the water
 func _stands() -> void:
-	var ppl := []
-	var lay := func(o: Vector3, yaw: float) -> void:
-		var b := Basis(Vector3.UP, yaw); put("stand", Transform3D(b, o))
-		for r in 16:
-			var x := -13.6
-			while x < 13.6:
-				if rng.randf() < (0.82 if track.quality >= 2 else 0.4) and not Game.is_mobile: put("person%d" % [0, 0, 0, 1, 1, 2][rng.randi() % 6], Transform3D(b * Basis(Vector3.UP, PI + rng.randf_range(-0.4, 0.4)) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.9, 1.1)), o + b * Vector3(x, 2.35 + r * 0.42, 1.0 + r * 0.85 + 0.5)), Color.from_hsv(rng.randf(), rng.randf() * rng.randf() * 0.75, rng.randf_range(0.15, 0.85)).srgb_to_linear())
-				x += 0.56
-	for k in 9: lay.call(Vector3(100.0 + 31.0 * k, 0.6, 14.2), 0.0)
-	for k in 4: lay.call(Vector3(742.0 - 31.0 * k, 0.6, 88.0), 0.0)
-	for k in 9: put("stand", Transform3D(Basis(Vector3.UP, PI), Vector3(330.0 + 31.0 * k, 0.4, -300.0))) # across the water, below the skyline
+	for k in 9: put("gstand%d" % (k % 2), Transform3D(Basis(), Vector3(100.0 + 30.2 * k, 0.85, 14.6)))
+	for k in 5: put("gstand%d" % (k % 2), Transform3D(Basis(), Vector3(862.0 - 30.2 * k, 0.85, 66.0)))
+	for k in 12: put("gstand%d" % (2 if k % 5 == 4 else k % 2), Transform3D(Basis(Vector3.UP, PI), Vector3(300.0 + 30.4 * k, 0.6, -300.0)))
+	for k in 5: put("gstand2", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(1196.0, 0.8, -70.0 + 30.4 * k)))
+
+## people along the fences wherever there is level ground behind the wall
+func _fans() -> void:
+	for r: Array in [[205, 420, 1.0], [470, 545, 1.0], [600, 700, -1.0], [20, 60, 1.0], [1380, 1450, 1.0]]:
+		var i := int(r[0])
+		while i < int(r[1]):
+			var side: float = r[2]; var p: Vector3 = track.td.pts[i] + track.td.right[i] * side * (track.td.width * 0.5 + 6.6); var g := track.td.height_at(p.x, p.z)
+			if rng.randf() < 0.72 and absf(g - track.td.pts[i].y) < 1.2: put("fans%d" % (rng.randi() % 3), Transform3D(Basis(Vector3.UP.cross(track.td.right[i]) * side, Vector3.UP, track.td.right[i] * side), Vector3(p.x, g + 0.02, p.z)))
+			i += 11
+
+## race weekend: lorries and tents behind the back straight, cars parked along the streets
+func _paddock() -> void:
+	if _parts.has("lorry"):
+		for k in 11: put("lorry", Transform3D(Basis(Vector3.UP, PI * 0.5 + rng.randf_range(-0.02, 0.02)), Vector3(566.0 + 5.6 * k, track.td.height_at(566.0 + 5.6 * k, 96.0), 95.0)))
+	if _parts.has("tent"):
+		for k in 24: var x := 640.0 + 6.4 * (k % 12); var z := 92.0 + 6.4 * (k / 12); put("tent", Transform3D(Basis(), Vector3(x, track.td.height_at(x, z), z)))
+	var cars: Array = ["hatch", "suv", "saloon", "hatch", "suv", "saloon", "van"].filter(func(q: String) -> bool: return _parts.has(q))
+	if cars.is_empty(): return
+	for s: Array in _streets:
+		var a: Vector3 = s[0]; var b: Vector3 = s[1]; var d := (b - a).normalized(); var r := Vector3(-d.z, 0, d.x); var L := a.distance_to(b); var hw: float = s[2]; var yaw := atan2(-d.z, d.x); var u := 4.0
+		while u < L - 4.0:
+			for e: float in [-1.0, 1.0]:
+				if rng.randf() > 0.62: continue
+				var p := a + d * (u + rng.randf_range(-0.3, 0.3)) + r * e * (hw - 1.25); var g := track.td.height_at(p.x, p.z)
+				if g < 0.3 or g > 14.0 or _away(p.x, p.z) > 330.0 or _away(p.x, p.z) < 16.0: continue
+				put(cars[rng.randi() % cars.size()], Transform3D(Basis(Vector3.UP, yaw + (PI if rng.randf() < 0.5 else 0.0)), Vector3(p.x, g + 0.06, p.z)))
+			u += 5.6
 
 ## scale a piece towards the plot's size, keeping its storeys believable
 func _fit(nm: String, p: Vector3, yaw: float, s: Vector3) -> void:
